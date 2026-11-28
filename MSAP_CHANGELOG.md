@@ -4,7 +4,7 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
-## [v1.1.1] - 2026-11-28
+## [v0.1.1] - 2026-11-28
 
 ### Changed
 - **Vessel Schedules & COS Lists:** Improved mobile layout with horizontally scrollable status filter pills, removed redundant filter/action clutter on `All List` and `COS records`, and added a clear (`×`) button to the date filter for touch devices.
@@ -12,7 +12,7 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
-## [v1.1.0] - 2026-11-26
+## [v0.1.0] - 2026-11-26
 
 ### Added
 - **What's New popup:** View the latest MSAP updates automatically on the dashboard after a release, or reopen them anytime from the user menu.

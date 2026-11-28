@@ -23,16 +23,23 @@
         +   'cursor:pointer;padding:4px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;}'
         + '.msap-wn-close:hover{background:var(--surface-container-high,rgba(128,128,128,0.12));color:var(--on-surface);}'
         + '.msap-wn-body{padding:18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:20px;}'
-        + '.msap-wn-release{display:flex;flex-direction:column;gap:10px;}'
+        + '.msap-wn-release{display:flex;flex-direction:column;gap:12px;}'
         + '.msap-wn-release + .msap-wn-release{padding-top:16px;border-top:1px solid var(--outline-variant);}'
         + '.msap-wn-release-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}'
         + '.msap-wn-version{font-size:14px;font-weight:700;color:var(--on-surface);}'
         + '.msap-wn-date{font-size:12px;color:var(--on-surface-variant);}'
-        + '.msap-wn-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;}'
-        + '.msap-wn-item{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;line-height:1.5;color:var(--on-surface-variant);}'
-        + '.msap-wn-item .modern-badge-sm{flex:0 0 auto;margin-top:2px;}'
-        + '.msap-wn-item-body{min-width:0;flex:1;}'
+        + '.msap-wn-group{display:flex;flex-direction:column;align-items:flex-start;gap:8px;}'
+        + '.msap-wn-list{list-style:disc;margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px;'
+        +   'width:100%;box-sizing:border-box;}'
+        + '.msap-wn-item{font-size:13.5px;line-height:1.5;color:var(--on-surface-variant);}'
+        + '.msap-wn-item::marker{color:var(--on-surface-variant);}'
+        + '.msap-wn-item-body{min-width:0;}'
         + '.msap-wn-item-title{font-weight:600;color:var(--on-surface);}'
+        + '.msap-wn-strong{font-weight:600;color:var(--on-surface);}'
+        + '.msap-wn-code{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:0.88em;'
+        +   'font-weight:500;padding:1px 5px;border-radius:5px;'
+        +   'background:var(--surface-container-high,rgba(128,128,128,0.12));color:var(--on-surface);'
+        +   'border:1px solid var(--outline-variant);}'
         + '.msap-wn-empty{margin:0;font-size:13.5px;color:var(--on-surface-variant);}'
         + '.msap-wn-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;'
         +   'padding:12px 20px;border-top:1px solid var(--outline-variant);}'
@@ -225,6 +232,41 @@
         return dialogEl;
     }
 
+    function appendInlineMarkdown(parent, text) {
+        var str = String(text || '');
+        var regex = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+        var lastIndex = 0;
+        var match;
+
+        while ((match = regex.exec(str)) !== null) {
+            if (match.index > lastIndex) {
+                parent.appendChild(document.createTextNode(str.slice(lastIndex, match.index)));
+            }
+
+            if (match[1] !== undefined) {
+                var code = document.createElement('code');
+                code.className = 'msap-wn-code';
+                code.textContent = match[1];
+                parent.appendChild(code);
+            } else if (match[2] !== undefined) {
+                var bold = document.createElement('strong');
+                bold.className = 'msap-wn-strong';
+                appendInlineMarkdown(bold, match[2]);
+                parent.appendChild(bold);
+            } else if (match[3] !== undefined) {
+                var em = document.createElement('em');
+                appendInlineMarkdown(em, match[3]);
+                parent.appendChild(em);
+            }
+
+            lastIndex = regex.lastIndex;
+        }
+
+        if (lastIndex < str.length) {
+            parent.appendChild(document.createTextNode(str.slice(lastIndex)));
+        }
+    }
+
     function renderReleases(releases) {
         var dlg = ensureDialog();
         var body = dlg.querySelector('.msap-wn-body');
@@ -275,34 +317,55 @@
             }
             section.appendChild(head);
 
-            var list = document.createElement('ul');
-            list.className = 'msap-wn-list';
+            var groups = [];
+            var groupMap = Object.create(null);
 
             (rel.items || []).forEach(function (item) {
-                var li = document.createElement('li');
-                li.className = 'msap-wn-item';
-
-                var badge = document.createElement('span');
-                badge.className = 'modern-badge-sm ' + badgeClassForCategory(item.category);
-                badge.textContent = item.category || 'Updated';
-                li.appendChild(badge);
-
-                var itemBody = document.createElement('div');
-                itemBody.className = 'msap-wn-item-body';
-
-                if (item.title) {
-                    var strong = document.createElement('span');
-                    strong.className = 'msap-wn-item-title';
-                    strong.textContent = item.title + ': ';
-                    itemBody.appendChild(strong);
+                var cat = item.category || 'Updated';
+                var key = cat.toLowerCase();
+                if (!groupMap[key]) {
+                    groupMap[key] = { category: cat, items: [] };
+                    groups.push(groupMap[key]);
                 }
-
-                itemBody.appendChild(document.createTextNode(item.text || ''));
-                li.appendChild(itemBody);
-                list.appendChild(li);
+                groupMap[key].items.push(item);
             });
 
-            section.appendChild(list);
+            groups.forEach(function (group) {
+                var groupEl = document.createElement('div');
+                groupEl.className = 'msap-wn-group';
+
+                var badge = document.createElement('span');
+                badge.className = 'modern-badge-sm ' + badgeClassForCategory(group.category);
+                badge.textContent = group.category;
+                groupEl.appendChild(badge);
+
+                var list = document.createElement('ul');
+                list.className = 'msap-wn-list';
+
+                group.items.forEach(function (item) {
+                    var li = document.createElement('li');
+                    li.className = 'msap-wn-item';
+
+                    var itemBody = document.createElement('div');
+                    itemBody.className = 'msap-wn-item-body';
+
+                    if (item.title) {
+                        var strong = document.createElement('span');
+                        strong.className = 'msap-wn-item-title';
+                        appendInlineMarkdown(strong, item.title);
+                        strong.appendChild(document.createTextNode(': '));
+                        itemBody.appendChild(strong);
+                    }
+
+                    appendInlineMarkdown(itemBody, item.text || '');
+                    li.appendChild(itemBody);
+                    list.appendChild(li);
+                });
+
+                groupEl.appendChild(list);
+                section.appendChild(groupEl);
+            });
+
             body.appendChild(section);
         });
     }
