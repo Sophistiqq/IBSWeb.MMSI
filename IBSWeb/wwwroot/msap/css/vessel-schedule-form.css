@@ -237,43 +237,109 @@
     gap: var(--ui-space-3);
 }
 
-/* Tugboat cards and service rows. */
-.js-add-tugboat-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-1);
-    padding: var(--ui-space-1) var(--ui-space-3);
+/* Unified Tugboats & Services + Availability container */
+.app-ui .schedule-tug-workspace.ui-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 232px;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+}
+
+.schedule-tug-entries-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-4);
+    padding: var(--ui-space-4);
+    min-width: 0;
+}
+
+.schedule-tug-availability-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-2);
+    padding: var(--ui-space-4) var(--ui-space-3);
+    border-left: 1px solid var(--outline-variant, #e5e7eb);
+    min-width: 0;
+    height: 0;
+    min-height: 100%;
+    overflow: hidden;
+}
+
+.schedule-availability-pane-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ui-space-2);
+    flex-wrap: wrap;
+    padding: 0 4px var(--ui-space-2);
+    border-bottom: 1px solid var(--outline-variant, #e5e7eb);
+}
+
+.schedule-availability-title {
+    margin: 0;
     font-size: var(--ui-text-body);
     font-weight: var(--ui-weight-semibold);
-    border-radius: 4px;
-    border: 1px solid var(--on-surface, #111827);
-    background: var(--surface-container-lowest, #ffffff);
-    color: var(--on-surface, #111827);
+    color: var(--on-surface);
+}
+
+/* Tugboat cards and service rows. */
+.schedule-add-tug-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-2);
+    width: 100%;
+    padding: var(--ui-space-3) var(--ui-space-4);
+    font-size: var(--ui-text-body);
+    font-weight: var(--ui-weight-semibold);
+    border-radius: var(--ui-radius, 6px);
+    border: 1.5px dashed var(--outline-variant, #cbd5e1);
+    background: var(--surface-container-low, #f3f4f6);
+    color: var(--on-surface-variant, #4b5563);
     cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.schedule-add-tug-row .material-symbols-outlined {
+    font-size: 18px;
+}
+
+.schedule-add-tug-row:hover {
+    border-color: var(--primary, #0f766e);
+    background: color-mix(in srgb, var(--primary, #0f766e) 6%, var(--surface-container-low, #f3f4f6));
+    color: var(--primary, #0f766e);
 }
 
 .schedule-tug-services-list {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-4);
+    gap: 0;
+}
+
+.schedule-tug-card + .schedule-tug-card {
+    margin-top: var(--ui-space-4);
+    padding-top: var(--ui-space-4);
+    border-top: 1px solid var(--outline-variant, #e5e7eb);
 }
 
 .schedule-tug-card-header {
     gap: var(--ui-space-2);
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     padding-bottom: var(--ui-space-3);
     border-bottom: 1px solid var(--outline-variant, #f3f4f6);
-    margin-bottom: var(--ui-space-4);
+    margin-bottom: var(--ui-space-3);
 }
 
 .schedule-tug-card-left {
     min-width: 0;
+    flex: 1 1 auto;
     display: flex;
     align-items: center;
-    gap: var(--ui-space-3);
+    gap: var(--ui-space-2) var(--ui-space-3);
     flex-wrap: wrap;
 }
 
@@ -312,6 +378,8 @@
     color: #ef4444;
     cursor: pointer;
     padding: 0;
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .js-remove-tug-btn:hover {
@@ -526,9 +594,11 @@
 }
 
 .schedule-form-tug-list {
-    display: grid;
-    gap: 6px;
-    max-height: 260px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 0;
+    min-height: 0;
     overflow-y: auto;
 }
 
@@ -537,16 +607,33 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    width: 100%;
     padding: 6px 8px;
-    border: 1px solid var(--outline-variant);
+    border: 0;
     border-radius: 6px;
-    background: var(--surface-container-low);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color .14s ease;
+}
+
+.schedule-form-tug-item:hover {
+    background: var(--surface-container-low, #f3f4f6);
+}
+
+.schedule-form-tug-item.is-assigned {
+    background: color-mix(in srgb, var(--primary, #0f766e) 10%, transparent);
+}
+
+.schedule-form-tug-item.is-assigned:hover {
+    background: color-mix(in srgb, var(--primary, #0f766e) 16%, transparent);
 }
 
 .schedule-form-tug-info {
     display: grid;
     gap: 1px;
     min-width: 0;
+    flex: 1 1 auto;
 }
 
 .schedule-form-tug-info strong {
@@ -557,19 +644,36 @@
     white-space: nowrap;
 }
 
-.schedule-form-assign-btn {
+.schedule-form-tug-state {
     flex-shrink: 0;
-    padding: 3px 8px;
-    border: 1px solid var(--primary);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--primary);
-    font-size: .7rem;
-    font-weight: 600;
-    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    color: var(--on-surface-variant);
 }
 
-.schedule-form-assign-btn:hover {
-    background: var(--primary);
-    color: var(--on-primary);
+.schedule-form-tug-state .material-symbols-outlined {
+    font-size: 16px;
+}
+
+.schedule-form-tug-item.is-assigned .schedule-form-tug-state {
+    color: var(--primary, #0f766e);
+}
+
+@media (max-width: 767.98px) {
+    .app-ui .schedule-tug-workspace.ui-panel {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .schedule-tug-availability-pane {
+        border-left: 0;
+        border-top: 1px solid var(--outline-variant, #e5e7eb);
+        height: auto;
+        min-height: 0;
+        overflow: visible;
+    }
+
+    .schedule-form-tug-list {
+        flex: none;
+        max-height: 220px;
+    }
 }

@@ -15,15 +15,6 @@
                 </ol></nav>
                 <h1 class="modern-headline-lg ui-page-title" data-page-header>@ViewData["Title"]</h1>
             </div>
-            <div class="flex gap-2 ui-actions">
-                @if (ViewBag.CanCreate == true)
-                {
-                    <a asp-controller="VesselSchedule" asp-action="Create" class="modern-btn-primary" data-hotkey="c">
-                        <span class="material-symbols-outlined">add_circle</span>
-                        CREATE SCHEDULE
-                    </a>
-                }
-            </div>
         </div>
 
         <!-- Filter Group -->

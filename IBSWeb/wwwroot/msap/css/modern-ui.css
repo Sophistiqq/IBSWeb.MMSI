@@ -2333,3 +2333,35 @@ html::-webkit-scrollbar-thumb:hover {
     color: var(--on-surface-variant);
     cursor: default;
 }
+
+@media (max-width: 767.98px) {
+    /* Horizontal scroll for MSAP status/category filter button bars on mobile */
+    .app-ui .ui-page > .flex.flex-wrap:has(> :is(.modern-btn-secondary[id^="filter"], .modern-btn-secondary[href*="status="])),
+    .app-ui .ui-page .schedule-status-filter-bar,
+    .app-ui .ui-page .modern-filter-bar {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        scrollbar-width: none;
+        min-width: 0;
+        max-width: 100%;
+        padding-bottom: 2px;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .app-ui .ui-page > .flex.flex-wrap:has(> :is(.modern-btn-secondary[id^="filter"], .modern-btn-secondary[href*="status="]))::-webkit-scrollbar,
+    .app-ui .ui-page .schedule-status-filter-bar::-webkit-scrollbar,
+    .app-ui .ui-page .modern-filter-bar::-webkit-scrollbar {
+        display: none;
+    }
+
+    .app-ui .ui-page > .flex.flex-wrap:has(> :is(.modern-btn-secondary[id^="filter"], .modern-btn-secondary[href*="status="])) > .modern-btn-secondary,
+    .app-ui .ui-page .schedule-status-filter-bar > .modern-btn-secondary,
+    .app-ui .ui-page .modern-filter-bar > .modern-btn-secondary {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        min-height: 32px;
+        height: 32px;
+        padding: 0 10px;
+        font-size: 0.72rem;
+    }
+}

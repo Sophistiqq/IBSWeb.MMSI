@@ -32,7 +32,20 @@ const ModernTable = {
             initComplete: function(settings, json) {
                 const api = this.api();
                 const $dateFilter = $('#dateFilter');
-                if ($dateFilter.length) $dateFilter.val(api.column(0).search());
+                if ($dateFilter.length) {
+                    $dateFilter.val(api.column(0).search());
+                    if (!$dateFilter.next('.js-date-filter-clear').length) {
+                        const $clearDateBtn = $(`<button type="button" class="modern-btn-secondary js-date-filter-clear" style="height: 32px; min-height: 32px; padding: 0 8px;" aria-label="Clear date filter" title="Clear date filter"><span class="material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">close</span></button>`);
+                        const syncClearDateBtn = () => $clearDateBtn.toggle(Boolean($dateFilter.val()));
+                        $dateFilter.after($clearDateBtn);
+                        $clearDateBtn.on('click', () => {
+                            $dateFilter.val('').trigger('change');
+                            syncClearDateBtn();
+                        });
+                        $dateFilter.on('change input', syncClearDateBtn);
+                        syncClearDateBtn();
+                    }
+                }
 
                 const $filterWrap = $(api.table().container()).find('.dataTables_filter');
                 if ($filterWrap.length && !$filterWrap.find('.js-modern-reset-filters').length) {

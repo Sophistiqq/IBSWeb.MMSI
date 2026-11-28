@@ -157,10 +157,10 @@
             }
         </header>
 
-        <section class="schedule-control-bar" aria-label="Schedule controls">
-            <div class="schedule-control-top-row">
-                @if (!isListView)
-                {
+        @if (!isListView)
+        {
+            <section class="schedule-control-bar" aria-label="Schedule controls">
+                <div class="schedule-control-top-row">
                     <div class="schedule-range-controls">
                         <div class="schedule-range-pill-group">
                             <a asp-action="Index"
@@ -196,51 +196,48 @@
                            asp-route-date="@today.ToString("yyyy-MM-dd")"
                            class="schedule-today-btn @(!hasRange && rangeStart == today ? "is-current" : "")">Today</a>
                     </div>
-                }
 
-                <button type="button"
-                        id="scheduleFiltersToggle"
-                        class="modern-btn-secondary schedule-filter-fold-btn @(activeFilterCount > 0 ? "active" : "")"
-                        aria-expanded="@(hasAnyFilter ? "true" : "false")"
-                        aria-controls="calendarFilters">
-                    <span class="material-symbols-outlined" aria-hidden="true">tune</span>
-                    <span>Search &amp; Filters</span>
-                    @if (activeFilterCount > 0)
-                    {
-                        <span class="schedule-filter-badge">@activeFilterCount</span>
-                    }
-                </button>
-            </div>
+                    <button type="button"
+                            id="scheduleFiltersToggle"
+                            class="modern-btn-secondary schedule-filter-fold-btn @(activeFilterCount > 0 ? "active" : "")"
+                            aria-expanded="@(hasAnyFilter ? "true" : "false")"
+                            aria-controls="calendarFilters">
+                        <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+                        <span>Search &amp; Filters</span>
+                        @if (activeFilterCount > 0)
+                        {
+                            <span class="schedule-filter-badge">@activeFilterCount</span>
+                        }
+                    </button>
+                </div>
 
-            <form method="get" class="schedule-inline-filters @(isListView || hasAnyFilter ? "is-open" : "")" id="calendarFilters" aria-label="Schedule filters">
-                <input type="hidden" name="view" id="filterViewInput" value="@Model.ViewMode" />
-                <input type="hidden" name="triage" id="filterTriageInput" value="@Model.Triage" />
-                <input type="hidden" name="month" value="@month.ToString("yyyy-MM")" />
-                <input type="hidden" name="date" value="@rangeStart.ToString("yyyy-MM-dd")" />
-                <input type="hidden" name="endDate" value="@(hasRange ? rangeEnd.ToString("yyyy-MM-dd") : "")" />
-                <div class="schedule-toolbar-search">
-                    <span class="material-symbols-outlined" aria-hidden="true">search</span>
-                    <input name="search"
-                           id="calendarSearch"
-                           type="search"
-                           value="@Model.Search"
-                           maxlength="120"
-                           class="modern-input"
-                           placeholder="Search vessel, VS-#, COS-#, tug..."
-                           aria-label="Find schedule" />
-                </div>
-                <div class="schedule-filter-field">
-                    <select asp-for="PortId" asp-items="Model.Ports" id="calendarPort" class="js-modern-select" data-placeholder="All ports" aria-label="Filter by port">
-                        <option value="">All ports</option>
-                    </select>
-                </div>
-                <div class="schedule-filter-field">
-                    <select asp-for="TerminalId" asp-items="Model.Terminals" id="calendarTerminal" class="js-modern-select" data-placeholder="All terminals" aria-label="Filter by terminal">
-                        <option value="">All terminals</option>
-                    </select>
-                </div>
-                @if (!isListView)
-                {
+                <form method="get" class="schedule-inline-filters @(hasAnyFilter ? "is-open" : "")" id="calendarFilters" aria-label="Schedule filters">
+                    <input type="hidden" name="view" id="filterViewInput" value="@Model.ViewMode" />
+                    <input type="hidden" name="triage" id="filterTriageInput" value="@Model.Triage" />
+                    <input type="hidden" name="month" value="@month.ToString("yyyy-MM")" />
+                    <input type="hidden" name="date" value="@rangeStart.ToString("yyyy-MM-dd")" />
+                    <input type="hidden" name="endDate" value="@(hasRange ? rangeEnd.ToString("yyyy-MM-dd") : "")" />
+                    <div class="schedule-toolbar-search">
+                        <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                        <input name="search"
+                               id="calendarSearch"
+                               type="search"
+                               value="@Model.Search"
+                               maxlength="120"
+                               class="modern-input"
+                               placeholder="Search vessel, VS-#, COS-#, tug..."
+                               aria-label="Find schedule" />
+                    </div>
+                    <div class="schedule-filter-field">
+                        <select asp-for="PortId" asp-items="Model.Ports" id="calendarPort" class="js-modern-select" data-placeholder="All ports" aria-label="Filter by port">
+                            <option value="">All ports</option>
+                        </select>
+                    </div>
+                    <div class="schedule-filter-field">
+                        <select asp-for="TerminalId" asp-items="Model.Terminals" id="calendarTerminal" class="js-modern-select" data-placeholder="All terminals" aria-label="Filter by terminal">
+                            <option value="">All terminals</option>
+                        </select>
+                    </div>
                     <div class="schedule-filter-field">
                         <select asp-for="Status" id="calendarStatus" class="js-modern-select" data-placeholder="All statuses" data-searchable="false" aria-label="Filter by status">
                             <option value="">All statuses</option>
@@ -250,25 +247,21 @@
                             }
                         </select>
                     </div>
-                }
-                else
-                {
-                    <input type="hidden" name="status" value="@Model.Status" />
-                }
-                @if (hasAnyFilter)
-                {
-                    <a asp-action="Index"
-                       asp-route-month="@month.ToString("yyyy-MM")"
-                       asp-route-date="@rangeStart.ToString("yyyy-MM-dd")"
-                       asp-route-endDate="@(hasRange ? rangeEnd.ToString("yyyy-MM-dd") : null)"
-                       asp-route-view="@Model.ViewMode"
-                       class="modern-btn-secondary schedule-reset-btn"
-                       title="Reset all filters">
-                        <span>Reset</span>
-                    </a>
-                }
-            </form>
-        </section>
+                    @if (hasAnyFilter)
+                    {
+                        <a asp-action="Index"
+                           asp-route-month="@month.ToString("yyyy-MM")"
+                           asp-route-date="@rangeStart.ToString("yyyy-MM-dd")"
+                           asp-route-endDate="@(hasRange ? rangeEnd.ToString("yyyy-MM-dd") : null)"
+                           asp-route-view="@Model.ViewMode"
+                           class="modern-btn-secondary schedule-reset-btn"
+                           title="Reset all filters">
+                            <span>Reset</span>
+                        </a>
+                    }
+                </form>
+            </section>
+        }
 
         @if (!isListView && otherWindowMatches.Count > 0)
         {
@@ -303,7 +296,7 @@
 
         @if (isListView)
         {
-            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+            <div class="schedule-status-filter-bar flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
                 <a asp-action="Index"
                    asp-all-route-data="@(new Dictionary<string, string>(filters) { ["view"] = "list", ["status"] = "" })"
                    asp-route-month="@month.ToString("yyyy-MM")"

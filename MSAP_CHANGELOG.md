@@ -4,6 +4,14 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
+## [v1.1.1] - 2026-11-28
+
+### Changed
+- **Vessel Schedules & COS Lists:** Improved mobile layout with horizontally scrollable status filter pills, removed redundant filter/action clutter on `All List` and `COS records`, and added a clear (`×`) button to the date filter for touch devices.
+- **Schedule Form (`Create` / `Edit`):** Combined **Tugboats & services** with **Available Tugs** into one unified panel with click-to-toggle company tugboat assignment, a full-width **Add tugboat** row, and no pre-filled empty tugboat card on load.
+
+---
+
 ## [v1.1.0] - 2026-11-26
 
 ### Added

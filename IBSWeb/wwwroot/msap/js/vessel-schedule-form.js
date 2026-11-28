@@ -275,59 +275,76 @@
         }
 
         const assigned = getAssignedTugIdSet();
-        const freeTugs = allTugMeta.filter(t => !cachedBookings.has(String(t.id)));
-        const busyTugs = allTugMeta.filter(t => cachedBookings.has(String(t.id)));
-        tugAvailStatus.textContent = `${freeTugs.length} free · ${busyTugs.length} busy`;
+        const availableCompanyTugs = allTugMeta.filter(t => t.isCompanyOwned && !cachedBookings.has(String(t.id)));
+        tugAvailStatus.textContent = `${availableCompanyTugs.length} free`;
 
         tugAvailList.replaceChildren();
-        const ordered = [
-            ...freeTugs.filter(t => t.isCompanyOwned),
-            ...freeTugs.filter(t => !t.isCompanyOwned),
-            ...busyTugs
-        ];
+        if (availableCompanyTugs.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'ui-caption ui-muted';
+            empty.textContent = 'No available company tugs for this window.';
+            tugAvailList.appendChild(empty);
+            return;
+        }
 
-        ordered.slice(0, 14).forEach(tug => {
+        availableCompanyTugs.forEach(tug => {
             const idStr = String(tug.id);
-            const bookings = cachedBookings.get(idStr) || [];
             const isAssigned = assigned.has(idStr);
-            const row = document.createElement('div');
-            row.className = 'schedule-form-tug-item';
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'schedule-form-tug-item' + (isAssigned ? ' is-assigned' : '');
+            row.dataset.toggleTugId = idStr;
+            row.setAttribute('aria-pressed', String(isAssigned));
+            row.title = isAssigned ? `Click to remove ${tug.name}` : `Click to assign ${tug.name}`;
 
-            const info = document.createElement('div');
+            const info = document.createElement('span');
             info.className = 'schedule-form-tug-info';
             const title = document.createElement('strong');
             title.textContent = tug.name;
-            const sub = document.createElement('span');
-            sub.className = 'ui-caption ' + (bookings.length > 0 ? 'schedule-tug-overlap-warning' : 'ui-muted');
-            sub.textContent = bookings.length > 0
-                ? `Busy: ${bookings[0].vessel}`
-                : (tug.isCompanyOwned ? 'Company · Free' : 'Subcon · Free');
-            info.append(title, sub);
+            info.appendChild(title);
             row.appendChild(info);
 
-            if (bookings.length === 0 && !isAssigned) {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'schedule-form-assign-btn';
-                btn.dataset.assignTugId = idStr;
-                btn.textContent = '+ Assign';
-                row.appendChild(btn);
-            } else if (isAssigned) {
-                const tag = document.createElement('span');
-                tag.className = 'schedule-pill-badge';
-                tag.textContent = 'Assigned';
-                row.appendChild(tag);
-            }
+            const state = document.createElement('span');
+            state.className = 'schedule-form-tug-state';
+            const icon = document.createElement('span');
+            icon.className = 'material-symbols-outlined';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = isAssigned ? 'check_circle' : 'add';
+            state.appendChild(icon);
+            row.appendChild(state);
+
             tugAvailList.appendChild(row);
         });
     }
 
     if (tugAvailList) {
-        tugAvailList.addEventListener('click', event => {
-            const btn = event.target.closest('[data-assign-tug-id]');
+        tugAvailList.addEventListener('click', async event => {
+            const btn = event.target.closest('[data-toggle-tug-id]');
             if (!btn || !servicesContainer) return;
-            const tugId = btn.dataset.assignTugId;
+            const tugId = btn.dataset.toggleTugId;
             if (!tugId) return;
+
+            const existingCard = [...servicesContainer.querySelectorAll('.schedule-tug-card')]
+                .find(card => String(card.querySelector('.js-tug-select')?.value || '') === tugId);
+
+            if (existingCard) {
+                const hasSelectedServices = [...existingCard.querySelectorAll('.js-service-select')]
+                    .some(select => Boolean(select.value));
+                if (hasSelectedServices) {
+                    const tugName = btn.querySelector('strong')?.textContent || 'this tugboat';
+                    const result = await ModernAlert.confirm({
+                        title: `Remove ${tugName}?`,
+                        text: 'Services have already been added to this tugboat. Removing it will clear those service entries.',
+                        confirmText: 'Remove',
+                        cancelText: 'Keep',
+                        icon: 'warning'
+                    });
+                    if (!result.isConfirmed) return;
+                }
+                removeAssignment(existingCard);
+                renderTugAvailabilityPanel();
+                return;
+            }
 
             let targetCard = [...servicesContainer.querySelectorAll('.schedule-tug-card')]
                 .find(card => !card.querySelector('.js-tug-select')?.value);
@@ -533,11 +550,4 @@
     // Initialize summary metrics and bookings check
     loadCustomerDiscount();
     refreshTugBookings();
-
-    if (form.dataset.isNew === 'true'
-        && new URLSearchParams(window.location.search).get('prefill') === '1'
-        && servicesContainer && !servicesContainer.querySelector('.schedule-tug-card')
-        && addTugboatBtn) {
-        addTugboatBtn.click();
-    }
 })();

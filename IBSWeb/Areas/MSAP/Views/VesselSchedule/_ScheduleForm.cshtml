@@ -139,85 +139,99 @@
             <section class="schedule-services-section" aria-labelledby="tugboatsServicesHeading">
                 <div class="schedule-section-header">
                     <div>
-                        <h2 class="schedule-section-title ui-section-title" id="tugboatsServicesHeading">Tugboats & services</h2>
+                        <h2 class="schedule-section-title ui-section-title" id="tugboatsServicesHeading">Tugboats &amp; services</h2>
                         <p class="schedule-section-subtitle ui-body ui-muted">Add one service entry for each assist the tug will perform.</p>
                     </div>
-                    <div class="schedule-service-actions">
-                        <button type="button" class="modern-btn-secondary js-add-tugboat-btn" id="addTugboatBtn">
-                            <span class="material-symbols-outlined" aria-hidden="true">add</span> Add tugboat
+                </div>
+
+                <div class="schedule-tug-workspace ui-panel">
+                    <div class="schedule-tug-entries-pane">
+                        <div id="tugServicesContainer" class="schedule-tug-services-list">
+                            @if (selectedTugs.Count > 0)
+                            {
+                                foreach (var tugId in selectedTugs)
+                                {
+                                    var entriesForTug = Model.ServiceEntries?.Where(e => e.TugboatId == tugId).ToList() ?? new List<VesselScheduleServiceEntryViewModel>();
+                                    var hasTug = tugId > 0;
+                                    var isCo = hasTug && tugOwnerMap.TryGetValue(tugId, out var isCompany) && isCompany;
+                                    <div class="schedule-tug-card" data-tug-id="@tugId" id="tugCard_@tugId">
+                                        <div class="schedule-tug-card-header">
+                                            <div class="schedule-tug-card-left">
+                                                <select name="SelectedTugboatIds" class="js-modern-select js-tug-select" data-placeholder="Select tugboat" required>
+                                                    <option value="">Select tugboat</option>
+                                                    @foreach (var t in Model.Tugboats)
+                                                    {
+                                                        var optCo = tugOwnerMap.TryGetValue(int.Parse(t.Value), out var c) && c;
+                                                        <option value="@t.Value" selected="@(t.Value == tugId.ToString())" data-company-owned="@(optCo ? "true" : "false")">@t.Text</option>
+                                                    }
+                                                </select>
+                                                <span class="schedule-pill-badge @(hasTug ? "" : "schedule-badge-muted") js-tug-badge">@(hasTug ? (isCo ? "Company-owned" : "Subcontractor") : "Unassigned")</span>
+                                                <span class="schedule-tug-overlap-status js-tug-overlap">Checking planned overlaps…</span>
+                                            </div>
+                                            <button type="button" class="modern-btn-link text-error js-remove-tug-btn">Remove tug</button>
+                                        </div>
+                                        <div class="schedule-services-table" role="region" aria-label="Expected services" tabindex="0">
+                                            <div class="schedule-services-table-header">
+                                                <span class="col-service">Service *</span>
+                                                <span class="col-action"></span>
+                                            </div>
+                                            <div class="schedule-tug-service-rows js-service-rows">
+                                                @for (int i = 0; i < entriesForTug.Count; i++)
+                                                {
+                                                    var entry = entriesForTug[i];
+                                                    var rowKey = $"tug_{tugId}_srv_{i}_{Guid.NewGuid():N}";
+                                                    <div class="schedule-service-grid-row" data-service-row>
+                                                        <input type="hidden" name="ServiceEntries.Index" value="@rowKey" />
+                                                        <input type="hidden" name="ServiceEntries[@rowKey].VesselScheduleServiceEntryId" value="@entry.VesselScheduleServiceEntryId" />
+                                                        <input type="hidden" name="ServiceEntries[@rowKey].TugboatId" value="@tugId" class="js-tug-id" />
+
+                                                        <div class="col-service">
+                                                            <select name="ServiceEntries[@rowKey].ServiceId" class="js-modern-select js-service-select" aria-label="Service" required>
+                                                                <option value="">Select service</option>
+                                                                @foreach (var s in Model.Services)
+                                                                {
+                                                                    <option value="@s.Value" selected="@(entry.ServiceId.ToString() == s.Value)">@s.Text</option>
+                                                                }
+                                                            </select>
+                                                        </div>
+                                                        <div class="col-action">
+                                                            <button type="button" class="modern-btn-icon js-remove-service-btn" title="Remove service" aria-label="Remove service">
+                                                                <span class="material-symbols-outlined">close</span>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div class="schedule-tug-card-footer">
+                                            <button type="button" class="modern-btn-link js-add-service-btn" data-tug-id="@tugId">
+                                                <span class="material-symbols-outlined">add</span> Add service
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                        <p id="noTugsAssignedNotice" class="schedule-empty-state" @(selectedTugs.Count > 0 ? "hidden" : "")>
+                            No tugboats assigned yet. Pick a tugboat from availability or add one below.
+                        </p>
+                        <button type="button" class="schedule-add-tug-row js-add-tugboat-btn" id="addTugboatBtn">
+                            <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
+                            <span>Add tugboat</span>
                         </button>
                     </div>
-                </div>
 
-                <div id="tugServicesContainer" class="schedule-tug-services-list">
-                    @if (selectedTugs.Count > 0)
-                    {
-                        foreach (var tugId in selectedTugs)
-                        {
-                            var entriesForTug = Model.ServiceEntries?.Where(e => e.TugboatId == tugId).ToList() ?? new List<VesselScheduleServiceEntryViewModel>();
-                            var hasTug = tugId > 0;
-                            var isCo = hasTug && tugOwnerMap.TryGetValue(tugId, out var isCompany) && isCompany;
-                            <div class="schedule-tug-card ui-panel" data-tug-id="@tugId" id="tugCard_@tugId">
-                                <div class="schedule-tug-card-header">
-                                    <div class="schedule-tug-card-left">
-                                        <select name="SelectedTugboatIds" class="js-modern-select js-tug-select" data-placeholder="Select tugboat" required>
-                                            <option value="">Select tugboat</option>
-                                            @foreach (var t in Model.Tugboats)
-                                            {
-                                                var optCo = tugOwnerMap.TryGetValue(int.Parse(t.Value), out var c) && c;
-                                                <option value="@t.Value" selected="@(t.Value == tugId.ToString())" data-company-owned="@(optCo ? "true" : "false")">@t.Text</option>
-                                            }
-                                        </select>
-                                        <span class="schedule-pill-badge @(hasTug ? "" : "schedule-badge-muted") js-tug-badge">@(hasTug ? (isCo ? "Company-owned" : "Subcontractor") : "Unassigned")</span>
-                                        <span class="schedule-tug-overlap-status js-tug-overlap">Checking planned overlaps…</span>
-                                    </div>
-                                    <button type="button" class="modern-btn-link text-error js-remove-tug-btn">Remove tug</button>
-                                </div>
-                                <div class="schedule-services-table" role="region" aria-label="Expected services" tabindex="0">
-                                    <div class="schedule-services-table-header">
-                                        <span class="col-service">Service *</span>
-                                        <span class="col-action"></span>
-                                    </div>
-                                    <div class="schedule-tug-service-rows js-service-rows">
-                                        @for (int i = 0; i < entriesForTug.Count; i++)
-                                        {
-                                            var entry = entriesForTug[i];
-                                            var rowKey = $"tug_{tugId}_srv_{i}_{Guid.NewGuid():N}";
-                                            <div class="schedule-service-grid-row" data-service-row>
-                                                <input type="hidden" name="ServiceEntries.Index" value="@rowKey" />
-                                                <input type="hidden" name="ServiceEntries[@rowKey].VesselScheduleServiceEntryId" value="@entry.VesselScheduleServiceEntryId" />
-                                                <input type="hidden" name="ServiceEntries[@rowKey].TugboatId" value="@tugId" class="js-tug-id" />
-
-                                                <div class="col-service">
-                                                    <select name="ServiceEntries[@rowKey].ServiceId" class="js-modern-select js-service-select" aria-label="Service" required>
-                                                        <option value="">Select service</option>
-                                                        @foreach (var s in Model.Services)
-                                                        {
-                                                            <option value="@s.Value" selected="@(entry.ServiceId.ToString() == s.Value)">@s.Text</option>
-                                                        }
-                                                    </select>
-                                                </div>
-                                                <div class="col-action">
-                                                    <button type="button" class="modern-btn-icon js-remove-service-btn" title="Remove service" aria-label="Remove service">
-                                                        <span class="material-symbols-outlined">close</span>
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        }
-                                    </div>
-                                </div>
-                                <div class="schedule-tug-card-footer">
-                                    <button type="button" class="modern-btn-link js-add-service-btn" data-tug-id="@tugId">
-                                        <span class="material-symbols-outlined">add</span> Add service
-                                    </button>
-                                </div>
-                            </div>
-                        }
-                    }
+                    <div class="schedule-tug-availability-pane" id="formTugAvailabilityPanel">
+                        <div class="schedule-availability-pane-header">
+                            <h3 class="schedule-availability-title">Available Tugs</h3>
+                            <span class="ui-caption ui-muted" id="formTugAvailabilityStatus">Checking…</span>
+                        </div>
+                        <div id="formTugAvailabilityList" class="schedule-form-tug-list">
+                            <p class="ui-caption ui-muted">Enter planned start and end to check available tugs.</p>
+                        </div>
+                        <script type="application/json" id="formTugboatMeta">@Html.Raw(allTugboatMetaJson)</script>
+                    </div>
                 </div>
-                <p id="noTugsAssignedNotice" class="schedule-empty-state" @(selectedTugs.Count > 0 ? "hidden" : "")>
-                    No tugboats assigned yet. Click "+ Add tugboat" above to assign a tugboat and configure services.
-                </p>
             </section>
 
             <!-- Card 4: Planning notes -->
@@ -268,19 +282,7 @@
                 </div>
             </div>
 
-            <!-- Card 2: Live Tugboat Availability -->
-            <div class="schedule-summary-card ui-panel ui-stack" id="formTugAvailabilityPanel">
-                <div class="schedule-summary-header">
-                    <h3 class="schedule-card-title ui-section-title">Tugboat availability</h3>
-                    <span class="ui-caption ui-muted" id="formTugAvailabilityStatus">Checking window…</span>
-                </div>
-                <div id="formTugAvailabilityList" class="schedule-form-tug-list">
-                    <p class="ui-caption ui-muted">Enter planned start and end to check tugboats.</p>
-                </div>
-            </div>
-            <script type="application/json" id="formTugboatMeta">@Html.Raw(allTugboatMetaJson)</script>
-
-            <!-- Card 3: Before you save -->
+            <!-- Card 2: Before you save -->
             <div class="schedule-summary-card ui-panel ui-stack">
                 <h3 class="schedule-card-title ui-section-title">Before you save</h3>
                 <ul class="schedule-guidance-list ui-body ui-muted">
@@ -303,7 +305,7 @@
 
 <!-- Dynamic HTML Templates -->
 <template id="tugboatCardTemplate">
-    <div class="schedule-tug-card ui-panel" data-tug-id="__TUG_ID__" id="tugCard___TUG_ID__">
+    <div class="schedule-tug-card" data-tug-id="__TUG_ID__" id="tugCard___TUG_ID__">
         <div class="schedule-tug-card-header">
             <div class="schedule-tug-card-left">
                 <select name="SelectedTugboatIds" class="js-modern-select js-tug-select" data-placeholder="Select tugboat" required>
