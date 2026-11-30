@@ -25,15 +25,6 @@ namespace IBS.Models.MSAP.MasterFile
         [StringLength(200)]
         public string CustomerAddress { get; set; } = null!;
 
-        [StringLength(100)]
-        public string? Address1 { get; set; }
-
-        [StringLength(100)]
-        public string? Address2 { get; set; }
-
-        [StringLength(100)]
-        public string? Address3 { get; set; }
-
         [Required]
         [Display(Name = "TIN No")]
         [RegularExpression(@"\d{3}-\d{3}-\d{3}-\d{5}", ErrorMessage = "Invalid TIN number format.")]
@@ -108,9 +99,5 @@ namespace IBS.Models.MSAP.MasterFile
         [Range(typeof(decimal), "0", "100", ErrorMessage = "Default COS discount must be between 0 and 100 percent.")]
         [Column(TypeName = "numeric(18,4)")]
         public decimal DefaultCosDiscountPercent { get; set; }
-
-        [StringLength(10)]
-        [Column("msap_recid", TypeName = "varchar(10)")]
-        public string? MsapRecId { get; set; }
     }
 }

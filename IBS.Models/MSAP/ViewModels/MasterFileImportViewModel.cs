@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.Rendering;
 
 namespace IBS.Models.MSAP.ViewModels
 {
@@ -7,12 +6,10 @@ namespace IBS.Models.MSAP.ViewModels
     {
         public List<IFormFile> Files { get; set; } = [];
         public bool UpdateExisting { get; set; }
-        public string? NewTugboatPortCode { get; set; }
         public string? NonVatableTaxType { get; set; }
         public string? ReviewedFingerprint { get; set; }
         public string? EditedFilesJson { get; set; }
         public List<MasterFileImportDocument> Documents { get; set; } = [];
-        public List<SelectListItem> Ports { get; set; } = [];
         public List<MasterFileImportItem> Items { get; set; } = [];
         public List<string> IgnoredFiles { get; set; } = [];
         public List<string> Errors { get; set; } = [];

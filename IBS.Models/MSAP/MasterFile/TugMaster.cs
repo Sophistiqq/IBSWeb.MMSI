@@ -17,9 +17,5 @@ namespace IBS.Models.MSAP.MasterFile
         public string TugMasterName { get; set; } = null!;
 
         public bool IsActive { get; set; } = true;
-
-        [StringLength(10)]
-        [Column("msap_recid", TypeName = "varchar(10)")]
-        public string? MsapRecId { get; set; }
     }
 }

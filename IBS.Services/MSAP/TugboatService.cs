@@ -21,7 +21,6 @@ namespace IBS.Services.MSAP
         public async Task<Tugboat> PopulateSelectListsAsync(Tugboat? model, CancellationToken cancellationToken)
         {
             model ??= new Tugboat();
-            model.PortList = await unitOfWork.Port.GetMsapPortsSelectList(cancellationToken);
             model.CompanyList = await unitOfWork.TugboatOwner.GetMsapTugboatOwnersSelectList(cancellationToken);
             return model;
         }
@@ -59,7 +58,6 @@ namespace IBS.Services.MSAP
                 existingTugboat.TugboatName = model.TugboatName;
                 existingTugboat.IsCompanyOwned = model.IsCompanyOwned;
                 existingTugboat.TugboatOwnerId = model.TugboatOwnerId;
-                existingTugboat.PortId = model.PortId;
 
                 var auditTrail = new AuditTrail(username, $"Updated Tugboat #{model.TugboatNumber}", "Tugboat");
                 await unitOfWork.AuditTrail.AddAsync(auditTrail, cancellationToken);

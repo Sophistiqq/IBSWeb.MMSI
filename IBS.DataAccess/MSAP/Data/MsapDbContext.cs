@@ -336,16 +336,6 @@ namespace IBS.DataAccess.MSAP.Data
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
-            builder.Entity<Tugboat>(t =>
-            {
-                t.HasOne(x => x.Port)
-                    .WithMany()
-                    .HasForeignKey(x => x.PortId)
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
-
-
             builder.Entity<CollectionBill>(cb =>
             {
                 cb.HasOne(x => x.Collection).WithMany().HasForeignKey(x => x.CollectionId).OnDelete(DeleteBehavior.Restrict);

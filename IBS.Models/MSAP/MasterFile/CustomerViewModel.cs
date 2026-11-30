@@ -10,9 +10,6 @@ namespace IBS.Models.MSAP.MasterFile
             CustomerCode = entity.CustomerCode;
             CustomerName = entity.CustomerName;
             CustomerAddress = entity.CustomerAddress;
-            Address1 = entity.Address1;
-            Address2 = entity.Address2;
-            Address3 = entity.Address3;
             CustomerTin = entity.CustomerTin;
             BusinessStyle = entity.BusinessStyle;
             CustomerTerms = entity.CustomerTerms;
@@ -30,7 +27,6 @@ namespace IBS.Models.MSAP.MasterFile
             ZipCode = entity.ZipCode;
             Type = entity.Type;
             DefaultCosDiscountPercent = entity.DefaultCosDiscountPercent;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

@@ -17,12 +17,13 @@ namespace Checks.MSAP
         {
             Tugboat tug = await db.MsapTugboats.SingleAsync();
             Service service = await db.MsapServices.SingleAsync();
+            Terminal terminal = await db.MsapTerminals.SingleAsync();
             var schedule = new VesselSchedule
             {
                 CustomerId = (await db.Customers.SingleAsync()).CustomerId,
                 VesselId = (await db.MsapVessels.SingleAsync()).VesselId,
-                PortId = tug.PortId,
-                TerminalId = (await db.MsapTerminals.SingleAsync()).TerminalId,
+                PortId = terminal.PortId,
+                TerminalId = terminal.TerminalId,
                 PlannedStart = new DateTime(2030, 1, 1, 8, 0, 0),
                 PlannedEnd = new DateTime(2030, 1, 1, 10, 0, 0),
                 AssignedTugboatIds = JsonSerializer.Serialize(new[] { tug.TugboatId })
@@ -43,7 +44,7 @@ namespace Checks.MSAP
             schedule.SkipCosDiscount = true;
             schedule.SbmaEnabled = true;
 
-            var secondTug = new Tugboat { TugboatNumber = "002", TugboatName = "Second Tug", PortId = schedule.PortId, IsCompanyOwned = false };
+            var secondTug = new Tugboat { TugboatNumber = "002", TugboatName = "Second Tug", IsCompanyOwned = false };
             var secondService = new Service { ServiceNumber = "002", ServiceName = "Second Service" };
             db.AddRange(secondTug, secondService);
             int method = 1;

@@ -11,7 +11,6 @@ namespace IBS.Models.MSAP.ViewModels
             ServiceId = entity.ServiceId;
             ServiceNumber = entity.ServiceNumber;
             ServiceName = entity.ServiceName;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

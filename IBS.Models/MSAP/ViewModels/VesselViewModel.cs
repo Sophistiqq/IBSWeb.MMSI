@@ -12,7 +12,6 @@ namespace IBS.Models.MSAP.ViewModels
             VesselNumber = entity.VesselNumber;
             VesselName = entity.VesselName;
             VesselType = entity.VesselType;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

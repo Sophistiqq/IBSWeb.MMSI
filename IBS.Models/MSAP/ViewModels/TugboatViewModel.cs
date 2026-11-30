@@ -13,8 +13,6 @@ namespace IBS.Models.MSAP.ViewModels
             TugboatName = entity.TugboatName;
             IsCompanyOwned = entity.IsCompanyOwned;
             TugboatOwnerId = entity.TugboatOwnerId;
-            PortId = entity.PortId;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

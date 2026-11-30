@@ -78,7 +78,7 @@ namespace Checks.MSAP
                 var vessel = new Vessel { VesselNumber = "0001", VesselName = "Check Vessel", VesselType = "LOCAL" };
                 var port = new Port { PortNumber = "001", PortName = "Check Port" };
                 var terminal = new Terminal { TerminalNumber = "001", TerminalName = "Check Terminal", Port = port };
-                var tug = new Tugboat { TugboatNumber = "001", TugboatName = "Check Tug", Port = port, IsCompanyOwned = true };
+                var tug = new Tugboat { TugboatNumber = "001", TugboatName = "Check Tug", IsCompanyOwned = true };
                 var serviceType = new Service { ServiceNumber = "001", ServiceName = "Check Service" };
                 db.AddRange(customer, vessel, port, terminal, tug, serviceType);
                 await db.SaveChangesAsync();
@@ -651,7 +651,7 @@ namespace Checks.MSAP
                 var originalOrder = await db.MsapCustomerOrderSlips.SingleAsync(j => j.CustomerOrderSlipId == firstConfirmation.Data);
                 Check(await jobs.GetEditErrorAsync(originalOrder, default) != null, "Scheduled COS remained editable directly.");
                 int orderCount = await db.MsapCustomerOrderSlips.CountAsync();
-                var additionalTug = new Tugboat { TugboatNumber = "003", TugboatName = "Additional Tug", PortId = port.PortId, IsCompanyOwned = true };
+                var additionalTug = new Tugboat { TugboatNumber = "003", TugboatName = "Additional Tug", IsCompanyOwned = true };
                 db.Add(additionalTug);
                 await db.SaveChangesAsync();
                 var tugAddition = Booking(28);
@@ -696,7 +696,7 @@ namespace Checks.MSAP
                 Check(secondReapproval.IsSuccess && secondReapproval.Data == firstConfirmation.Data && await db.MsapCustomerOrderSlips.CountAsync() == orderCount,
                     "Reapproval did not retain the existing COS.");
                 var replacement = secondReapproval;
-                var outsider = new Tugboat { TugboatNumber = "002", TugboatName = "Unassigned Tug", PortId = port.PortId, IsCompanyOwned = true };
+                var outsider = new Tugboat { TugboatNumber = "002", TugboatName = "Unassigned Tug", IsCompanyOwned = true };
                 db.Add(outsider);
                 await db.SaveChangesAsync();
                 var optionsForTicket = await dispatcher.PopulateDispatchTicketViewModelAsync(null, replacement.Data, default);

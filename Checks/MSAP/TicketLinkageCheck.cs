@@ -22,7 +22,7 @@ namespace Checks.MSAP
             var vessel = new Vessel { VesselNumber = "TL01", VesselName = "Linkage Vessel", VesselType = "LOCAL" };
             var port = new Port { PortNumber = "TL1", PortName = "Linkage Port" };
             var terminal = new Terminal { TerminalNumber = "TL1", TerminalName = "Linkage Terminal", Port = port };
-            var tug = new Tugboat { TugboatNumber = "TL1", TugboatName = "Linkage Tug", Port = port };
+            var tug = new Tugboat { TugboatNumber = "TL1", TugboatName = "Linkage Tug" };
             var service = new Service { ServiceNumber = "999", ServiceName = "Linkage Service" };
             var schedule = new VesselSchedule
             {

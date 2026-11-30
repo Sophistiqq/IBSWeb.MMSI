@@ -12,7 +12,6 @@ namespace IBS.Models.MSAP.ViewModels
             TugMasterNumber = entity.TugMasterNumber;
             TugMasterName = entity.TugMasterName;
             IsActive = entity.IsActive;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

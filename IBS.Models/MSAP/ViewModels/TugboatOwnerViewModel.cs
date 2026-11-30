@@ -16,7 +16,6 @@ namespace IBS.Models.MSAP.ViewModels
             VatType = entity.VatType;
             TaxType = entity.TaxType;
             WithholdingTaxPercent = entity.WithholdingTaxPercent;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

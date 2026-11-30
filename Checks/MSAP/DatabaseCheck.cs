@@ -175,7 +175,7 @@ namespace Checks.MSAP
                 var vessel = new Vessel { VesselNumber = "0001", VesselName = "Check Vessel", VesselType = "Cargo" };
                 var port = new Port { PortNumber = "001", PortName = "Check Port" };
                 var terminal = new Terminal { TerminalNumber = "001", TerminalName = "Check Terminal", Port = port };
-                var tug = new Tugboat { TugboatNumber = "001", TugboatName = "Check Tug", Port = port, IsCompanyOwned = true };
+                var tug = new Tugboat { TugboatNumber = "001", TugboatName = "Check Tug", IsCompanyOwned = true };
                 var maritimeService = new Service { ServiceNumber = "001", ServiceName = "Check Service" };
                 module.AddRange(customer, vessel, port, terminal, tug, maritimeService);
                 await module.SaveChangesAsync();

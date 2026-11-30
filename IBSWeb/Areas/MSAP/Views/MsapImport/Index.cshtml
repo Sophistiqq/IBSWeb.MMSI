@@ -27,12 +27,8 @@
             <section class="ui-panel ui-panel--compact ui-stack">
                 <h2 class="ui-section-title">2. Review import options</h2>
                 <label class="ui-caption d-flex align-items-center gap-2"><input asp-for="UpdateExisting" /> Update matching master records using source fields</label>
-                <p class="ui-caption ui-muted">Off: add new codes and compare existing records. On: update supplied master fields while retaining IDs. Withholding, discount and IOC settings change only when explicitly supplied; blank added fields preserve existing settings. Existing tugboat home ports are retained. No records are deleted and no ticket/billing amounts are recalculated.</p>
+                <p class="ui-caption ui-muted">Off: add new codes and compare existing records. On: update supplied master fields while retaining IDs. Withholding, discount and IOC settings change only when explicitly supplied; blank added fields preserve existing settings. No records are deleted and no ticket/billing amounts are recalculated.</p>
                 <div class="ui-field-grid">
-                    <div class="ui-field">
-                        <label asp-for="NewTugboatPortCode" class="ui-label">Home port for new tugboats without a PORT column</label>
-                        <select asp-for="NewTugboatPortCode" asp-items="Model.Ports" class="js-modern-select"><option value="">Select an explicit port, if needed</option></select>
-                    </div>
                     <div class="ui-field">
                         <label asp-for="NonVatableTaxType" class="ui-label">Fallback for legacy VATABLE=False (per-customer VAT type takes priority)</label>
                         <select asp-for="NonVatableTaxType" class="js-modern-select"><option value="">Choose only after Accounting confirms</option><option value="Exempt">VAT-exempt</option><option value="Zero-Rated">Zero-rated</option></select>

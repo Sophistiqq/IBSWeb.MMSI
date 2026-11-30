@@ -13,7 +13,6 @@ namespace IBS.Models.MSAP.ViewModels
             TerminalName = entity.TerminalName;
             IsIoc = entity.IsIoc;
             PortId = entity.PortId;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

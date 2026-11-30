@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using CsvHelper;
 using CsvHelper.Configuration;
 using Microsoft.AspNetCore.Http;
@@ -51,9 +52,9 @@ namespace IBS.Services.MSAP
             {
                 "bankacct" => ["CODE", "BANK", "BANKNAME", "ACCOUNTNO", "ACCOUNTNAM"],
                 "tariff" => ["RECID", "DATE", "CUSTNO", "PORT", "TERMINAL", "SERVICE", "DISPATCH", "BAF"],
-                "customer" => ["RECID", "NUMBER", "NAME", "ADDRESS1", "ADDRESS2", "ADDRESS3", "TIN", "TERMS", "VATABLE", "ACTIVE"],
+                "customer" => ["RECID", "NUMBER", "NAME", "ADDRESS", "TIN", "TERMS", "VATABLE", "ACTIVE"],
                 "principal" => ["RECID", "AGENT", "NUMBER", "NAME", "ADDRESS", "TIN", "TERMS", "VATABLE", "ACTIVE"],
-                "tugboat" => ["RECID", "NUMBER", "NAME", "COMPANYOWN", "OWNER"],
+                "tugboat" => ["RECID", "NUMBER", "NAME", "OWNER"],
                 "tugmaster" => ["RECID", "EMPNO", "NAME", "ACTIVE"],
                 "services" => ["RECID", "NUMBER", "DESC"],
                 "vessel" => ["RECID", "NUMBER", "NAME", "TYPE"],
@@ -61,7 +62,7 @@ namespace IBS.Services.MSAP
             };
             string[] missing = required.Where(column => column != "RECID"
                 && !(kind == "customer" && column == "VATABLE" && headers.Contains("VATTYPE"))
-                && !(kind == "principal" && column == "ADDRESS" && headers.Any(header => header is "ADDRESS1" or "ADDRESS2" or "ADDRESS3"))).Except(headers).ToArray();
+                && !(kind is "principal" or "customer" && column == "ADDRESS" && headers.Any(header => header is "ADDRESS1" or "ADDRESS2" or "ADDRESS3"))).Except(headers).ToArray();
             if (missing.Length > 0 || headers.Distinct().Count() != headers.Length)
             {
                 throw new InvalidDataException(missing.Length > 0
@@ -78,12 +79,37 @@ namespace IBS.Services.MSAP
                 var fields = headers.Select((header, index) => (header, value: csv.GetField(index)?.Trim() ?? string.Empty))
                     .ToDictionary(item => item.header, item => item.value, StringComparer.OrdinalIgnoreCase);
                 var row = new Row(csv.Parser.Row, fields);
-                if (kind == "principal")
+                if (kind is "principal" or "customer")
                 {
                     fields["ADDRESS"] = string.Join(" ", new[] { "ADDRESS", "ADDRESS1", "ADDRESS2", "ADDRESS3" }.Select(row.Text).Where(value => value.Length > 0));
                     fields.Remove("ADDRESS1");
                     fields.Remove("ADDRESS2");
                     fields.Remove("ADDRESS3");
+                }
+                if (kind == "customer" && row.Text("VATTYPE").Length == 0
+                    && row.Text("VATABLE").ToUpperInvariant() is "TRUE" or "T" or "1")
+                {
+                    fields["VATTYPE"] = "Vatable";
+                }
+                if (kind == "tugboat")
+                {
+                    var ownerCode = row.Text("OWNER");
+                    if (ownerCode == "000")
+                    {
+                        fields["OWNER"] = string.Empty;
+                        ownerCode = string.Empty;
+                    }
+                    var companyOwn = row.Text("COMPANYOWN").ToUpperInvariant();
+                    var conflict = (companyOwn is "FALSE" or "F" or "0" && ownerCode.Length == 0)
+                        || (companyOwn is "TRUE" or "T" or "1" && ownerCode.Length > 0);
+                    if (!conflict)
+                    {
+                        fields.Remove("COMPANYOWN");
+                    }
+                }
+                if (kind is "customer" or "principal" && fields.ContainsKey("TIN"))
+                {
+                    fields["TIN"] = NormalizeTin(row.Text("TIN"));
                 }
                 rows.Add(row);
             }
@@ -94,12 +120,24 @@ namespace IBS.Services.MSAP
             return rows;
         }
 
+        public static string NormalizeTin(string value)
+        {
+            var trimmed = value.Trim();
+            var match = Regex.Match(trimmed, @"^(\d{3}-\d{3}-\d{3})(?:-(\d{0,4}))?$");
+            if (!match.Success)
+            {
+                return trimmed;
+            }
+            var branch = match.Groups[2].Value.Length > 0 ? match.Groups[2].Value.PadLeft(5, '0') : "00000";
+            return $"{match.Groups[1].Value}-{branch}";
+        }
+
         public sealed record Row(int Number, IReadOnlyDictionary<string, string> Fields)
         {
             public string Text(string column)
             {
-                string value = Fields.GetValueOrDefault(column, string.Empty);
-                return value.All(character => character == '-') ? string.Empty : value;
+                var value = Fields.GetValueOrDefault(column, string.Empty).Trim();
+                return value.All(character => character == '-' || char.IsWhiteSpace(character)) ? string.Empty : value;
             }
 
             public string Required(string column)

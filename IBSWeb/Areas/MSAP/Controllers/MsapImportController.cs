@@ -15,18 +15,16 @@ namespace IBSWeb.Areas.MSAP.Controllers
     public class MsapImportController(MasterFileImportService imports, ILogger<MsapImportController> logger) : Controller
     {
         [HttpGet]
-        public async Task<IActionResult> Index(CancellationToken ct)
+        public IActionResult Index()
         {
-            var model = new MasterFileImportViewModel();
-            await imports.PopulateAsync(model, ct);
-            return View(model);
+            return View(new MasterFileImportViewModel());
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
         [RequestSizeLimit(22 * 1024 * 1024)]
         [RequestFormLimits(MultipartBodyLengthLimit = 22 * 1024 * 1024)]
-        public async Task<IActionResult> Index([Bind("Files,UpdateExisting,NewTugboatPortCode,NonVatableTaxType,ReviewedFingerprint,EditedFilesJson")] MasterFileImportViewModel model, bool import, CancellationToken ct)
+        public async Task<IActionResult> Index([Bind("Files,UpdateExisting,NonVatableTaxType,ReviewedFingerprint,EditedFilesJson")] MasterFileImportViewModel model, bool import, CancellationToken ct)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (userId == null)
@@ -52,10 +50,9 @@ namespace IBSWeb.Areas.MSAP.Controllers
             }
             // Never reuse the posted fingerprint when returning a failed validation.
             ModelState.Remove(nameof(model.ReviewedFingerprint));
-            await imports.PopulateAsync(model, ct);
             if (Request.Headers.Accept.Any(value => value?.Contains("application/json", StringComparison.Ordinal) == true))
             {
-                return Json(new { model.Items, model.Errors, model.IgnoredFiles, model.ReviewedFingerprint, model.Imported, model.Ports, model.Documents,
+                return Json(new { model.Items, model.Errors, model.IgnoredFiles, model.ReviewedFingerprint, model.Imported, model.Documents,
                     RateDrafts = model.Imported ? model.RateDraftIds.Select(id => new { Url = Url.Action("Details", "RateUpload", new { id }) }) : [] });
             }
             return View(model);
@@ -72,7 +69,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
         [ValidateAntiForgeryToken]
         [RequestSizeLimit(22 * 1024 * 1024)]
         [RequestFormLimits(MultipartBodyLengthLimit = 22 * 1024 * 1024)]
-        public async Task<IActionResult> Export([Bind("Files,UpdateExisting,NewTugboatPortCode,NonVatableTaxType,ReviewedFingerprint,EditedFilesJson")] MasterFileImportViewModel model, CancellationToken ct)
+        public async Task<IActionResult> Export([Bind("Files,UpdateExisting,NonVatableTaxType,ReviewedFingerprint,EditedFilesJson")] MasterFileImportViewModel model, CancellationToken ct)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (userId == null)
@@ -105,7 +102,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
         [ValidateAntiForgeryToken]
         [RequestSizeLimit(22 * 1024 * 1024)]
         [RequestFormLimits(MultipartBodyLengthLimit = 22 * 1024 * 1024)]
-        public async Task<IActionResult> Corrections([Bind("Files,UpdateExisting,NewTugboatPortCode,NonVatableTaxType,EditedFilesJson")] MasterFileImportViewModel model, CancellationToken ct)
+        public async Task<IActionResult> Corrections([Bind("Files,UpdateExisting,NonVatableTaxType,EditedFilesJson")] MasterFileImportViewModel model, CancellationToken ct)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (userId == null)

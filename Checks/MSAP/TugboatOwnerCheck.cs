@@ -97,8 +97,7 @@ namespace Checks.MSAP
                 .Select(x => new
                 {
                     x.TugboatId,
-                    OwnerName = x.TugboatOwner == null ? null : x.TugboatOwner.TugboatOwnerName,
-                    x.Port.PortName
+                    OwnerName = x.TugboatOwner == null ? null : x.TugboatOwner.TugboatOwnerName
                 }).ToDictionaryAsync(x => x.TugboatId);
             Check(expectedTugboats.Values.Any(x => x.OwnerName != null), "Tugboat list check requires an assigned owner.");
             db.ChangeTracker.Clear();
@@ -113,13 +112,10 @@ namespace Checks.MSAP
                 JsonElement ownerJson = row.GetProperty("tugboatOwner");
                 string? ownerName = ownerJson.ValueKind == JsonValueKind.Null ? null : ownerJson.GetProperty("tugboatOwnerName").GetString();
                 Check(ownerName == expected.OwnerName, "Tugboat list did not return its assigned owner's name.");
-                JsonElement portJson = row.GetProperty("port");
-                Check(portJson.ValueKind != JsonValueKind.Null && portJson.GetProperty("portName").GetString() == expected.PortName,
-                    "Tugboat list did not return its port name.");
             }
             await transaction.RollbackAsync();
             Console.WriteLine("PASS: owner migration preserves imported identities; incomplete/invalid payment profiles fail; valid/exempt profiles persist and audit correctly (isolated database).");
-            Console.WriteLine("PASS: tugboat list JSON returns every tugboat with its assigned owner and port from a fresh change tracker.");
+            Console.WriteLine("PASS: tugboat list JSON returns every tugboat with its assigned owner from a fresh change tracker.");
         }
 
         private static void Check(bool passed, string message)

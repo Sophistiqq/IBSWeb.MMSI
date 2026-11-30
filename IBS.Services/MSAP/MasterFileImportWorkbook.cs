@@ -17,7 +17,7 @@ namespace IBS.Services.MSAP
             using var package = new ExcelPackage();
             bool corrections = review != null;
             var results = review?.Items.ToDictionary(item => (item.FileName, item.Row));
-            var issues = new List<(string File, int Row, string Field, string Note)>();
+            var issues = new List<(string File, int Row, string Field, string Summary, string Note)>();
             IEnumerable<string> kinds = documents == null ? MasterFileImportColumns.Kinds : documents.Select(document => document.Kind);
             foreach (string kind in kinds)
             {
@@ -30,7 +30,7 @@ namespace IBS.Services.MSAP
                     var column = columns[index];
                     var header = sheet.Cells[1, index + 1];
                     header.Value = column.Label;
-                    header.AddComment(column.Note, "MSAP");
+                    AddNote(header, column.Note);
                     sheet.Column(index + 1).Style.Numberformat.Format = kind == "tariff" && column.Key is "DISPATCH" or "BAF" ? "0.0000" : "@";
                     sheet.Column(index + 1).Width = column.Key is "NAME" or "DESC" or "ADDRESS" or "ADDRESS1" or "ADDRESS2" or "ADDRESS3" ? 36 : 24;
                     for (int rowIndex = 0; rowIndex < (source?.Rows.Count ?? 0); rowIndex++)
@@ -68,11 +68,12 @@ namespace IBS.Services.MSAP
                         bool invalid = result?.Action == "Invalid" && result.Changes.Contains(column.Key, StringComparison.OrdinalIgnoreCase);
                         if (missing || invalid)
                         {
-                            string note = (missing ? "Not supplied. " : result!.Changes + " ") + column.Note;
+                            var summary = missing ? "Not supplied." : result!.Changes;
+                            var note = summary + "\n" + column.Note;
                             cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
                             cell.Style.Fill.BackgroundColor.SetColor(missing ? System.Drawing.Color.LightYellow : System.Drawing.Color.MistyRose);
-                            cell.AddComment(note, "MSAP");
-                            issues.Add((source.FileName, row.Number, column.Label, note));
+                            AddNote(cell, note);
+                            issues.Add((source.FileName, row.Number, column.Label, summary, note));
                         }
                     }
                     if (column.Choices.Length > 0)
@@ -90,26 +91,32 @@ namespace IBS.Services.MSAP
                 if (corrections)
                 {
                     sheet.Cells[1, notesColumn].Value = "Correction notes";
-                    sheet.Column(notesColumn).Width = 85;
+                    sheet.Column(notesColumn).Width = 60;
                     sheet.Column(notesColumn).Style.WrapText = true;
+                    sheet.Column(notesColumn).Style.VerticalAlignment = ExcelVerticalAlignment.Top;
                     var rowIssues = issues.Where(issue => issue.File == source?.FileName).ToLookup(issue => issue.Row);
                     for (int index = 0; index < (source?.Rows.Count ?? 0); index++)
                     {
                         var row = source!.Rows[index];
                         var result = results!.GetValueOrDefault((source.FileName, row.Row));
                         var notes = rowIssues[row.Row]
-                            .Select(issue => issue.Field + ": " + issue.Note).ToList();
+                            .Select(issue => issue.Field + ": " + issue.Summary).ToList();
                         if (result?.Action == "Invalid")
                         {
                             notes.Add("Validation: " + result.Changes);
-                            issues.Add((source.FileName, row.Row, "Record validation", result.Changes));
+                            issues.Add((source.FileName, row.Row, "Record validation", result.Changes, result.Changes));
                         }
                         if (!string.IsNullOrWhiteSpace(result?.Warning))
                         {
                             notes.Add("Review: " + result.Warning);
-                            issues.Add((source.FileName, row.Row, "Review", result.Warning));
+                            issues.Add((source.FileName, row.Row, "Review", result.Warning, result.Warning));
                         }
-                        sheet.Cells[index + 2, notesColumn].Value = string.Join("\n", notes);
+                        var text = string.Join("\n", notes);
+                        sheet.Cells[index + 2, notesColumn].Value = text;
+                        if (notes.Count > 0)
+                        {
+                            sheet.Row(index + 2).Height = RowHeight(text, 56);
+                        }
                     }
                 }
                 Format(sheet, corrections ? notesColumn : columns.Count, Math.Max(2, (source?.Rows.Count ?? 0) + 1));
@@ -128,17 +135,22 @@ namespace IBS.Services.MSAP
                     issueSheet.Cells[next, 1].Value = issue.File;
                     issueSheet.Cells[next, 2].Value = issue.Row;
                     issueSheet.Cells[next, 3].Value = issue.Field;
-                    issueSheet.Cells[next++, 4].Value = issue.Note;
+                    issueSheet.Cells[next, 4].Value = issue.Note;
+                    issueSheet.Row(next).Height = RowHeight(issue.Note, 88);
+                    next++;
                 }
                 foreach (string error in review.Errors.Where(error => !System.Text.RegularExpressions.Regex.IsMatch(error, @", row \d+:")))
                 {
                     issueSheet.Cells[next, 3].Value = "File / batch";
-                    issueSheet.Cells[next++, 4].Value = error;
+                    issueSheet.Cells[next, 4].Value = error;
+                    issueSheet.Row(next).Height = RowHeight(error, 88);
+                    next++;
                 }
                 issueSheet.Column(1).Width = 25;
                 issueSheet.Column(3).Width = 30;
-                issueSheet.Column(4).Width = 100;
+                issueSheet.Column(4).Width = 92;
                 issueSheet.Column(4).Style.WrapText = true;
+                issueSheet.Column(4).Style.VerticalAlignment = ExcelVerticalAlignment.Top;
                 Format(issueSheet, 4, Math.Max(2, next - 1));
                 var files = package.Workbook.Worksheets.Add("File status");
                 string[] fileHeaders = ["Expected CSV / worksheet", "Supplied rows", "Stored rows", "Availability / action"];
@@ -175,7 +187,7 @@ namespace IBS.Services.MSAP
                 "Keep master worksheet names and headers. Return the completed .xlsx directly to MSAP, or save a master sheet as UTF-8 CSV under its sheet name. Issues, File status, Read me and Correction notes are not imported.",
                 "The returned file is validated again and compared to current stored data. Import/approval is never automatic; rates still become independent Tariff/BAF review drafts.",
                 "Blank added fields preserve existing settings on matched masters; new records require explicit withholding/discount/IOC confirmations. Source omissions still need business review even when an existing setting is retained.",
-                "Legacy source ID is optional provenance. Do not renumber codes, merge names or delete records to hide an issue. Original DBF-converted CSVs remain unchanged."
+                "Do not renumber codes, merge names or delete records to hide an issue. Original DBF-converted CSVs remain unchanged."
             ];
             for (int index = 0; index < instructions.Length; index++)
             {
@@ -187,11 +199,24 @@ namespace IBS.Services.MSAP
             return await package.GetAsByteArrayAsync(ct);
         }
 
+        private static void AddNote(ExcelRange cell, string text)
+        {
+            var comment = cell.AddComment(text, "MSAP");
+            comment.AutoFit = true;
+        }
+
+        private static double RowHeight(string text, int charsPerLine)
+        {
+            var lines = text.Split('\n').Sum(line => Math.Max(1, (int)Math.Ceiling((double)line.Length / charsPerLine)));
+            return Math.Clamp((lines * 15) + 6, 20, 120);
+        }
+
         private static void Format(ExcelWorksheet sheet, int columns, int lastRow)
         {
             sheet.Cells[1, 1, 1, columns].Style.Font.Bold = true;
             sheet.Cells[1, 1, 1, columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
             sheet.Cells[1, 1, 1, columns].Style.Fill.BackgroundColor.SetColor(System.Drawing.Color.LightGray);
+            sheet.Cells[1, 1, lastRow, columns].Style.VerticalAlignment = ExcelVerticalAlignment.Top;
             sheet.Cells[1, 1, lastRow, columns].AutoFilter = true;
             sheet.View.FreezePanes(2, 3);
         }

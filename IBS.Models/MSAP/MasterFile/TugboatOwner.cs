@@ -42,9 +42,5 @@ namespace IBS.Models.MSAP.MasterFile
         [Column(TypeName = "numeric(18,4)")]
         [Display(Name = "Withholding Rate")]
         public decimal? WithholdingTaxPercent { get; set; }
-
-        [StringLength(10)]
-        [Column("msap_recid", TypeName = "varchar(10)")]
-        public string? MsapRecId { get; set; }
     }
 }

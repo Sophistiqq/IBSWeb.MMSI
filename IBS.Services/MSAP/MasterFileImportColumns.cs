@@ -11,19 +11,19 @@ namespace IBS.Services.MSAP
             string[] columns = kind switch
             {
                 "bankacct" => ["CODE|Bank account code", "BANK|Bank", "BANKNAME|Branch", "ACCOUNTNO|Account number", "ACCOUNTNAM|Account name"],
-                "tariff" => ["DATE|Effective date", "CUSTNO|Customer code", "PORT|Port code", "TERMINAL|Port-terminal code", "SERVICE|Service code", "DISPATCH|Tariff amount", "BAF|Final BAF amount", "TYPE|Legacy vessel type", "VESSEL|Legacy vessel code"],
-                "customer" => ["NUMBER|Customer code", "NAME|Customer name", "ADDRESS1|Address line 1", "ADDRESS2|Address line 2", "ADDRESS3|Address line 3", "ZIP|ZIP code", "TIN|TIN", "BUSINESS|Business style", "TERMS|Payment term days", "VATTYPE|VAT type", "VATABLE|Legacy VAT registered", "WHT|Withholding tax (2307)", "WVAT|Withholding VAT (2306)", "COSDISCOUNT|Default COS discount (%)", "ACTIVE|Active"],
+                "tariff" => ["DATE|Effective date", "CUSTNO|Customer code", "PORT|Port code", "TERMINAL|Port-terminal code", "SERVICE|Service code", "DISPATCH|Tariff amount", "BAF|Final BAF amount"],
+                "customer" => ["NUMBER|Customer code", "NAME|Customer name", "ADDRESS|Address", "ZIP|ZIP code", "TIN|TIN", "BUSINESS|Business style", "TERMS|Payment term days", "VATTYPE|VAT type", "WHT|Withholding tax (2307)", "WVAT|Withholding VAT (2306)", "COSDISCOUNT|Default COS discount (%)", "ACTIVE|Active"],
                 "principal" => ["AGENT|Customer code", "NUMBER|Principal code", "NAME|Principal name", "ADDRESS|Address", "TIN|TIN", "BUSINESS|Business style", "TERMS|Payment term days", "VATABLE|VAT registered", "ACTIVE|Active"],
                 "tugmaster" => ["EMPNO|Captain code", "NAME|Captain name", "ACTIVE|Active"],
                 "services" => ["NUMBER|Service code", "DESC|Service name"],
                 "vessel" => ["NUMBER|Vessel code", "NAME|Vessel name", "TYPE|Vessel type"],
                 "terminal" => ["NUMBER|Port-terminal code", "NAME|Terminal name", "IOC|IOC terminal"],
-                "tugboat" => ["NUMBER|Tugboat code", "NAME|Tugboat name", "COMPANYOWN|Company owned", "OWNER|Owner code", "PORT|Home port code"],
+                "tugboat" => ["NUMBER|Tugboat code", "NAME|Tugboat name", "OWNER|Owner code"],
                 "port" => ["NUMBER|Port code", "NAME|Port name"],
                 "tugboatowner" => ["NUMBER|Owner code", "NAME|Owner name"],
                 _ => throw new InvalidDataException("Unsupported master-file kind.")
             };
-            return columns.Append("RECID|Legacy source ID (optional)").Select(value =>
+            return columns.Select(value =>
             {
                 string[] parts = value.Split('|');
                 return new MasterFileImportColumn
@@ -42,9 +42,35 @@ namespace IBS.Services.MSAP
         public static List<MasterFileImportColumn> ForInput(string kind)
         {
             var columns = For(kind);
-            if (kind == "principal")
+            columns.Add(new MasterFileImportColumn { Key = "RECID", Label = "Legacy source ID (optional)" });
+            if (kind is "customer" or "principal")
             {
-                columns.AddRange(For("customer").Where(column => column.Key is "ADDRESS1" or "ADDRESS2" or "ADDRESS3"));
+                columns.AddRange(
+                [
+                    new MasterFileImportColumn { Key = "ADDRESS1", Label = "Address line 1" },
+                    new MasterFileImportColumn { Key = "ADDRESS2", Label = "Address line 2" },
+                    new MasterFileImportColumn { Key = "ADDRESS3", Label = "Address line 3" }
+                ]);
+            }
+            if (kind == "customer")
+            {
+                columns.Add(new MasterFileImportColumn { Key = "VATABLE", Label = "Legacy VAT registered" });
+            }
+            if (kind == "tugboat")
+            {
+                columns.AddRange(
+                [
+                    new MasterFileImportColumn { Key = "COMPANYOWN", Label = "Company owned" },
+                    new MasterFileImportColumn { Key = "PORT", Label = "Home port code" }
+                ]);
+            }
+            if (kind == "tariff")
+            {
+                columns.AddRange(
+                [
+                    new MasterFileImportColumn { Key = "TYPE", Label = "Legacy vessel type" },
+                    new MasterFileImportColumn { Key = "VESSEL", Label = "Legacy vessel code" }
+                ]);
             }
             return columns;
         }
@@ -53,25 +79,26 @@ namespace IBS.Services.MSAP
         {
             return key switch
             {
-                "WHT" => "Confirm True or False for withholding tax (2307). Do not infer this from VAT registration; do not assume all customers withhold.",
+                "WHT" => "Confirm True or False for withholding tax (2307).\nDo not infer this from VAT registration.\nDo not assume all customers withhold.",
                 "WVAT" => "Confirm True or False for withholding VAT (2306), independently of withholding tax and VAT type.",
-                "VATTYPE" => "Confirm Vatable, Exempt or Zero-Rated per customer. Legacy VATABLE=False does not distinguish Exempt from Zero-Rated.",
-                "VATABLE" when kind == "customer" => "Legacy indicator only. Complete VAT type for the confirmed classification; withholding is supplied separately.",
-                "VATABLE" or "ACTIVE" or "COMPANYOWN" or "IOC" => "Confirm True or False. Blank means unknown, not False.",
-                "COSDISCOUNT" => "Confirm the default COS discount from 0 to 100 percent. Enter 0 explicitly for no discount.",
-                "ZIP" => "Supply the real ZIP code. Do not enter invented zeros to fill a missing value.",
-                "TIN" => "Confirm the registered TIN/branch as supplied by Accounting. Preserve leading zeros; do not invent a replacement TIN. Existing Customer-form format differences need review.",
+                "VATTYPE" => "Confirm Vatable, Exempt or Zero-Rated per customer.\nLegacy VATABLE=False does not distinguish Exempt from Zero-Rated.",
+                "VATABLE" when kind == "customer" => "Legacy indicator only.\nComplete VAT type for the confirmed classification; withholding is supplied separately.",
+                "VATABLE" or "ACTIVE" or "COMPANYOWN" or "IOC" => "Confirm True or False.\nBlank means unknown, not False.",
+                "COSDISCOUNT" => "Confirm the default COS discount from 0 to 100 percent.\nEnter 0 explicitly for no discount.",
+                "ZIP" => "Supply the real ZIP code.\nDo not enter invented zeros to fill a missing value.",
+                "TIN" => "Confirm the registered TIN/branch as supplied by Accounting.\nPreserve leading zeros; do not invent a replacement TIN.\nExisting Customer-form format differences need review.",
                 "ADDRESS" when kind == "principal" => "Supply the principal billing address in this field.",
-                "ADDRESS1" or "ADDRESS2" or "ADDRESS3" => "Supply the billing address. At least one address line is needed; leave unused extra lines blank.",
-                "TERMS" => "Payment term days: 0 means COD. Confirm missing terms; the corresponding shared IBS payment term must exist.",
-                "OWNER" => "Use the owner master code, not a database ID. External tugboats require an owner; 000 is not an external provider.",
-                "PORT" => "Supply the confirmed port master code. Tugboat home port must not be inferred from a sales-report transaction port.",
-                "NUMBER" when kind == "terminal" => "Port-terminal code, for example 001-002. The prefix must match an existing port code.",
+                "ADDRESS" when kind == "customer" => "Supply the customer billing address in this field.",
+                "ADDRESS1" or "ADDRESS2" or "ADDRESS3" => "Supply the billing address.\nAt least one address line is needed; leave unused extra lines blank.",
+                "TERMS" => "Payment term days: 0 means COD.\nConfirm missing terms; the corresponding shared IBS payment term must exist.",
+                "OWNER" => "Leave blank for company-owned tugboats.\nFor external tugboats, use the 3-digit owner master code, not a database ID.",
+                "PORT" => "Supply the confirmed port master code.",
+                "NUMBER" when kind == "terminal" => "Port-terminal code, for example 001-002.\nThe prefix must match an existing port code.",
                 "AGENT" or "CUSTNO" => "Use the service customer master code, preserving leading zeros.",
-                "DISPATCH" or "BAF" => "Supply a nonnegative amount with at most four decimal places. Blank is missing; 0 is explicit. Imported amounts are staged for rate approval.",
-                "DATE" => "Effective date in yyyy-MM-dd format. Do not replace historical dates merely to clear validation.",
-                "RECID" => "Optional legacy source ID for traceability. Never substitute this for a business code or current database ID.",
-                _ => "Confirm this master value. Keep business codes as text and preserve leading zeros."
+                "DISPATCH" or "BAF" => "Supply a nonnegative amount with at most four decimal places.\nBlank is missing; 0 is explicit.\nImported amounts are staged for rate approval.",
+                "DATE" => "Effective date in yyyy-MM-dd format.\nDo not replace historical dates merely to clear validation.",
+                "RECID" => "Optional legacy source ID for traceability.\nNever substitute this for a business code or current database ID.",
+                _ => "Confirm this master value.\nKeep business codes as text and preserve leading zeros."
             };
         }
 
@@ -82,9 +109,8 @@ namespace IBS.Services.MSAP
                 return false;
             }
             return column.Required || column.Key == "VATTYPE" && row.Text("VATABLE").ToUpperInvariant() is not ("TRUE" or "T" or "1")
-                || column.Key == "VATABLE" && kind == "principal" || column.Key == "PORT" && kind == "tugboat"
-                || column.Key == "ADDRESS" && kind == "principal"
-                || column.Key == "ADDRESS1" && kind == "customer" && new[] { "ADDRESS1", "ADDRESS2", "ADDRESS3" }.All(key => row.Text(key).Length == 0)
+                || column.Key == "VATABLE" && kind == "principal"
+                || column.Key == "ADDRESS" && kind is "principal" or "customer"
                 || column.Key == "OWNER" && row.Text("COMPANYOWN").ToUpperInvariant() is "FALSE" or "F" or "0";
         }
     }

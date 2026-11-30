@@ -39,11 +39,6 @@
                             <option value="">-- All Owners / Companies --</option>
                         </select>
                     </div>
-                    <div style="min-width: 170px;">
-                        <select id="portFilter" class="js-modern-select" data-placeholder="All Ports">
-                            <option value="">-- All Ports --</option>
-                        </select>
-                    </div>
                     <button id="btnClearFilters" type="button" class="modern-btn-secondary" style="min-height: 38px; padding: 0 12px; font-size: 0.8125rem;" title="Reset all filters" hidden>
                         <span class="material-symbols-outlined" style="font-size: 16px;">filter_alt_off</span>
                         Reset
@@ -56,7 +51,6 @@
                         <tr>
                             <th>Tugboat #</th>
                             <th>Tugboat Name</th>
-                            <th>Port</th>
                             <th>Owner / Company</th>
                             <th class="text-center">Owned?</th>
                             <th class="text-center">Actions</th>
@@ -78,7 +72,6 @@
 
             let currentOwnership = 'ALL';
             let currentOwnerId = '';
-            let currentPort = '';
 
             // Register custom client-side search for the tugboats table
             $.fn.dataTable.ext.search = $.fn.dataTable.ext.search.filter(fn => fn._tugboatsFilter !== true);
@@ -90,11 +83,6 @@
 
                 if (currentOwnerId !== '') {
                     if (String(rowData.tugboatOwnerId ?? '') !== String(currentOwnerId)) return false;
-                }
-
-                if (currentPort !== '') {
-                    const portName = rowData.port?.portName ?? '';
-                    if (portName !== currentPort) return false;
                 }
 
                 return true;
@@ -119,14 +107,10 @@
                     const rows = api.rows().data().toArray();
 
                     const ownerMap = new Map();
-                    const portSet = new Set();
 
                     rows.forEach(r => {
                         if (r.tugboatOwner && r.tugboatOwner.tugboatOwnerId) {
                             ownerMap.set(String(r.tugboatOwner.tugboatOwnerId), r.tugboatOwner.tugboatOwnerName);
-                        }
-                        if (r.port && r.port.portName) {
-                            portSet.add(r.port.portName);
                         }
                     });
 
@@ -137,14 +121,6 @@
                             $ownerSelect.append(new Option(name, id));
                         });
                     if (window.refreshModernSelect) window.refreshModernSelect($ownerSelect);
-
-                    const $portSelect = $('#portFilter');
-                    Array.from(portSet)
-                        .sort((a, b) => a.localeCompare(b))
-                        .forEach(port => {
-                            $portSelect.append(new Option(port, port));
-                        });
-                    if (window.refreshModernSelect) window.refreshModernSelect($portSelect);
 
                     if (initialOwnerId) {
                         currentOwnerId = initialOwnerId;
@@ -159,7 +135,6 @@
                         data: "tugboatName",
                         render: (data, type) => type === 'display' ? `<span class="font-bold uppercase">${ModernTable.render.text(data)}</span>` : data
                     },
-                    { data: "port.portName" },
                     {
                         data: "tugboatOwner.tugboatOwnerName",
                         defaultContent: '<span class="text-muted italic">None</span>',
@@ -240,20 +215,11 @@
                 table.draw();
             });
 
-            // Port dropdown change
-            $('#portFilter').on('change', function () {
-                currentPort = $(this).val();
-                updateFilterUi();
-                table.draw();
-            });
-
             // Reset filters
             $('#btnClearFilters').on('click', function () {
                 currentOwnership = 'ALL';
                 currentOwnerId = '';
-                currentPort = '';
                 $('#ownerFilter').val('').trigger('change');
-                $('#portFilter').val('').trigger('change');
                 $('#filterOwnershipAll, #filterOwnershipCompany, #filterOwnershipChartered').removeClass('active');
                 $('#filterOwnershipAll').addClass('active');
                 updateUrlParam('ownerId', null);
@@ -262,7 +228,7 @@
             });
 
             function updateFilterUi() {
-                const hasActive = currentOwnership !== 'ALL' || currentOwnerId !== '' || currentPort !== '';
+                const hasActive = currentOwnership !== 'ALL' || currentOwnerId !== '';
                 if (hasActive) {
                     $('#btnClearFilters').removeAttr('hidden');
                 } else {

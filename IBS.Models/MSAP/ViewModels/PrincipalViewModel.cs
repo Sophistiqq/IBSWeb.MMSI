@@ -18,7 +18,6 @@ namespace IBS.Models.MSAP.ViewModels
             IsActive = entity.IsActive;
             IsVatable = entity.IsVatable;
             CustomerId = entity.CustomerId;
-            MsapRecId = entity.MsapRecId;
         }
     }
 }

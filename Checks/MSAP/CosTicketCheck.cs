@@ -24,7 +24,7 @@ namespace Checks.MSAP
             var companyTug = await db.MsapTugboats.FirstAsync();
             var subcontractor = new Tugboat
             {
-                TugboatNumber = "C01", TugboatName = "COS subcontractor", PortId = terminal.PortId,
+                TugboatNumber = "C01", TugboatName = "COS subcontractor",
                 IsCompanyOwned = false
             };
             var master = new TugMaster { TugMasterNumber = "COS01", TugMasterName = "COS check master" };

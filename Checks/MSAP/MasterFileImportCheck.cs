@@ -50,23 +50,53 @@ namespace Checks.MSAP
             var principalAddress = new MasterFileImportCsv.Row(2, new Dictionary<string, string> { ["ADDRESS2"] = "Retired address" });
             Check(MasterFileImportColumns.Missing(principalColumns.Single(column => column.Key == "ADDRESS"), principalAddress, "principal"),
                 "Retired principal address fields must not satisfy billing address validation.");
-            var rows = await ReadAsync("customer.csv", "RECID,NUMBER,NAME,ADDRESS1,ADDRESS2,ADDRESS3,TIN,TERMS,VATABLE,ACTIVE\n1,0015,Example,One-Harbor Road,,,---,3,False,True\n");
-            var row = rows.Single();
+            var customerColumns = MasterFileImportColumns.For("customer");
+            Check(customerColumns.Any(column => column.Key == "NUMBER" && column.Label == "Customer code")
+                && customerColumns.Any(column => column.Key == "ADDRESS" && column.Label == "Address")
+                && customerColumns.Any(column => column.Key == "VATTYPE" && column.Label == "VAT type")
+                && !customerColumns.Any(column => new[] { "ADDRESS1", "ADDRESS2", "ADDRESS3", "VATABLE", "RECID" }.Contains(column.Key)),
+                "Customer template must expose single Address, keep Customer code, and omit legacy Address lines, VATABLE, and RECID.");
+            var rows = await ReadAsync("customer.csv", "RECID,NUMBER,NAME,ADDRESS1,ADDRESS2,ADDRESS3,TIN,TERMS,VATABLE,ACTIVE\n1,0015,Example,One-Harbor Road,Pier 2,Manila,---,3,False,True\n2,0016,Vatable Co,Harbor Ave,,,123,0,True,True\n");
+            var row = rows[0];
+            var vatableRow = rows[1];
             var friendly = await ReadAsync("port.csv", "Legacy source ID (optional),Port code,Port name\n1,001,Batangas\n");
             Check(friendly.Single().Code("NUMBER", 3) == "001" && friendly.Single().Required("NAME") == "Batangas", "Readable export headers cannot be reused as CSV.");
             Check(row.Code("NUMBER", 4) == "0015" && !row.Flag("VATABLE") && row.Flag("ACTIVE"), "Codes or explicit flags changed.");
-            Check(row.PaymentTerms() == "3D" && row.Text("TIN") == string.Empty && row.Text("ADDRESS1") == "One-Harbor Road", "Terms, missing TIN or address punctuation corrupted.");
+            Check(row.PaymentTerms() == "3D" && row.Text("TIN") == string.Empty && row.Text("ADDRESS") == "One-Harbor Road Pier 2 Manila"
+                && !row.Fields.ContainsKey("ADDRESS1") && !row.Fields.ContainsKey("ADDRESS2") && !row.Fields.ContainsKey("ADDRESS3"),
+                "Terms, missing TIN or concatenated Customer address corrupted.");
+            Check(vatableRow.Text("VATTYPE") == "Vatable" && row.Text("VATTYPE") == string.Empty,
+                "Legacy VATABLE=True must populate VATTYPE=Vatable while leaving VATABLE=False blank for confirmation.");
+            Check(MasterFileImportColumns.Kinds.All(kind => MasterFileImportColumns.For(kind).All(column => column.Key != "RECID")),
+                "All master templates and exports must omit RECID.");
+            Check(MasterFileImportCsv.NormalizeTin("010-337-786-000") == "010-337-786-00000"
+                && MasterFileImportCsv.NormalizeTin("010-337-786-001") == "010-337-786-00001"
+                && MasterFileImportCsv.NormalizeTin("010-337-786") == "010-337-786-00000"
+                && MasterFileImportCsv.NormalizeTin("009-568-273-") == "009-568-273-00000"
+                && MasterFileImportCsv.NormalizeTin("010-337-786-00000") == "010-337-786-00000"
+                && MasterFileImportCsv.NormalizeTin("010-33-786-000") == "010-33-786-000"
+                && MasterFileImportCsv.NormalizeTin("") == "",
+                "TIN normalization must pad valid 9-digit prefixes to 5-digit branch codes without inventing invalid TINs.");
+            var masked = new MasterFileImportCsv.Row(2, new Dictionary<string, string> { ["TIN"] = "----   -   -", ["ALT"] = "-   -   -" });
+            Check(masked.Text("TIN") == string.Empty && masked.Text("ALT") == string.Empty,
+                "VFP spaced-dash masks must be treated as blank.");
+            var tugboats = await ReadAsync("tugboat.csv", "RECID,NUMBER,NAME,COMPANYOWN,OWNER\n1,001,AMATA MARU,True,000\n2,005,DINAGAT,,002\n");
+            Check(MasterFileImportColumns.For("tugboat").All(column => column.Key is not ("COMPANYOWN" or "RECID" or "PORT"))
+                && MasterFileImportColumns.For("tariff").All(column => column.Key is not ("TYPE" or "VESSEL" or "RECID"))
+                && tugboats[0].Text("OWNER") == string.Empty && !tugboats[0].Fields.ContainsKey("COMPANYOWN")
+                && tugboats[1].Code("OWNER", 3) == "002" && !tugboats[1].Fields.ContainsKey("COMPANYOWN"),
+                "Tugboat import must omit COMPANYOWN/PORT/RECID, Tariff must omit TYPE/VESSEL/RECID, and blank COMPANYOWN with an external owner must be accepted.");
             var empty = new MasterFileImportCsv.Row(2, new Dictionary<string, string> { ["VATABLE"] = "", ["COMPANYOWN"] = "", ["TERMS"] = "", ["NUMBER"] = "001-002" });
             MustReject(() => empty.Flag("VATABLE"));
             MustReject(() => empty.Flag("COMPANYOWN"));
             MustReject(() => empty.PaymentTerms());
             Check(empty.TerminalCode() == ("001", "002"), "Terminal composite key was not preserved.");
             var original = new MasterFileImportDocument { Kind = "customer", FileName = "customer.csv", Columns = MasterFileImportColumns.For("customer"),
-                Rows = [new MasterFileImportRow { Row = 2, Fields = new Dictionary<string, string> { ["NUMBER"] = "0015", ["VATABLE"] = "", ["CREATEDBY"] = "legacy" } }] };
+                Rows = [new MasterFileImportRow { Row = 2, Fields = new Dictionary<string, string> { ["NUMBER"] = "0015", ["WHT"] = "", ["CREATEDBY"] = "legacy" } }] };
             var edit = new MasterFileImportDocument { Kind = "customer", FileName = "customer.csv",
-                Rows = [new MasterFileImportRow { Row = 2, Fields = new Dictionary<string, string> { ["NUMBER"] = "0015", ["VATABLE"] = "False", ["CREATEDBY"] = "legacy" } }] };
+                Rows = [new MasterFileImportRow { Row = 2, Fields = new Dictionary<string, string> { ["NUMBER"] = "0015", ["WHT"] = "False", ["CREATEDBY"] = "legacy" } }] };
             MasterFileImportService.ApplyEdits([original], [edit]);
-            Check(original.Rows[0].Fields["VATABLE"] == "False", "An explicit false correction was lost.");
+            Check(original.Rows[0].Fields["WHT"] == "False", "An explicit false correction was lost.");
             edit.Rows[0].Fields["CREATEDBY"] = "forged";
             MustReject(() => MasterFileImportService.ApplyEdits([original], [edit]));
             edit.Rows[0].Fields["CREATEDBY"] = "legacy";
@@ -101,9 +131,11 @@ namespace Checks.MSAP
                 Check(principalSheets.Single().Kind == "principal" && principalSheets.Single().Rows.Single().Code("AGENT", 4) == "0015",
                     "Populated Principal template must round-trip without retired address columns.");
             }
+            var originalForCorrections = new MasterFileImportDocument { Kind = "customer", FileName = "customer.csv", Columns = MasterFileImportColumns.For("customer"),
+                Rows = [new MasterFileImportRow { Row = 2, Fields = new Dictionary<string, string> { ["NUMBER"] = "0015", ["NAME"] = "=1+1", ["WHT"] = "" } }] };
             var review = new MasterFileImportViewModel
             {
-                Documents = [original],
+                Documents = [originalForCorrections],
                 Errors = ["customer.csv, row 2: WHT must be confirmed."],
                 Items = [new MasterFileImportItem { FileName = "customer.csv", Row = 2, Action = "Invalid", Changes = "WHT must be confirmed." }],
                 Availability = [new MasterFileImportAvailability { File = "port.csv", StoredRows = 12 }]
@@ -113,8 +145,15 @@ namespace Checks.MSAP
             {
                 var customer = corrections.Workbook.Worksheets["customer"];
                 int whtColumn = MasterFileImportColumns.For("customer").FindIndex(column => column.Key == "WHT") + 1;
-                Check(customer.Cells[2, whtColumn].Comment != null && customer.Cells[2, whtColumn].Text == "",
-                    "Missing withholding was not annotated or was silently defaulted.");
+                int tinColumn = MasterFileImportColumns.For("customer").FindIndex(column => column.Key == "TIN") + 1;
+                Check(customer.Cells[2, whtColumn].Comment != null && customer.Cells[2, whtColumn].Comment.AutoFit
+                    && customer.Cells[2, whtColumn].Text == "",
+                    "Missing withholding was not annotated with AutoFit or was silently defaulted.");
+                Check(customer.Cells[2, tinColumn].Comment != null
+                    && customer.Cells[2, tinColumn].Comment.Text.Contains("Not supplied.\nConfirm the registered TIN/branch"),
+                    "TIN note must be separated line by line.");
+                Check(customer.Row(2).Height is >= 20 and <= 120,
+                    "Correction row height must stay compact.");
                 Check(customer.Cells[2, customer.Dimension.End.Column].Text.Contains("WHT")
                     && corrections.Workbook.Worksheets["Issues"].Dimension.End.Row > 1, "Correction report lost row notes or issues.");
                 Check(corrections.Workbook.Worksheets["File status"].Cells[4, 4].Text.Contains("already exist"),
@@ -165,33 +204,42 @@ namespace Checks.MSAP
             Check(db.Model.FindEntityType(typeof(Principal))!.FindProperty("Address")?.GetColumnName() == "address"
                 && db.Model.FindEntityType(typeof(Principal))!.FindProperty("Address1") == null,
                 "Principal must map one Address property to the address column.");
+            Check(new[] { "Address1", "Address2", "Address3" }.All(property => db.Model.FindEntityType(typeof(Customer))!.FindProperty(property) == null),
+                "Customer must not retain legacy Address1/2/3 columns.");
+            Check(new[] { typeof(Customer), typeof(Port), typeof(Principal), typeof(Service), typeof(Terminal), typeof(Tugboat), typeof(TugboatOwner), typeof(TugMaster), typeof(Vessel) }
+                .All(entityType => db.Model.FindEntityType(entityType)!.FindProperty("MsapRecId") == null),
+                "Legacy MsapRecId columns must be removed from MSAP master entities.");
             var migrator = db.GetService<IMigrator>();
             string[] migrations = db.Database.GetMigrations().ToArray();
-            int cleanup = Array.FindIndex(migrations, migration => migration.EndsWith("_RemoveUnusedMasterFileFields", StringComparison.Ordinal));
-            Check(cleanup > 0, "Master-file cleanup migration is missing.");
+            int cleanup = Array.FindIndex(migrations, migration => migration.EndsWith("_DropLegacyMsapRecIdAndCustomerAddressLines", StringComparison.Ordinal));
+            Check(cleanup > 0, "Legacy master-file cleanup migration is missing.");
             string masterCleanupSql = migrator.GenerateScript(migrations[cleanup - 1], migrations[cleanup]);
-            Check(Regex.Matches(masterCleanupSql, "DROP COLUMN").Count == 8
-                && masterCleanupSql.Contains("ALTER TABLE msap.mmsi_tugboat_owners DROP COLUMN fixed_rate")
-                && !masterCleanupSql.Contains("DROP TABLE") && !masterCleanupSql.Contains("msap_recid"),
-                "Master-file cleanup must drop only the eight retired MSAP columns and retain legacy IDs.");
+            Check(Regex.Matches(masterCleanupSql, "DROP COLUMN").Count == 12
+                && masterCleanupSql.Contains("DROP COLUMN address1")
+                && masterCleanupSql.Contains("DROP COLUMN msap_recid")
+                && !masterCleanupSql.Contains("DROP TABLE"),
+                "Cleanup migration must drop only the 12 retired columns (3 customer address lines + 9 msap_recid columns).");
+            string rollbackSql = migrator.GenerateScript(migrations[cleanup], migrations[cleanup - 1]);
+            Check(Regex.Matches(rollbackSql, "ADD ").Count == 12
+                && rollbackSql.Contains("ADD address1") && rollbackSql.Contains("ADD msap_recid"),
+                "Cleanup rollback must restore all 12 dropped columns.");
+            Check(db.Model.FindEntityType(typeof(Tugboat))!.FindProperty("PortId") == null,
+                "Tugboat must not retain PortId.");
+            int removePort = Array.FindIndex(migrations, migration => migration.EndsWith("_RemoveTugboatPortId", StringComparison.Ordinal));
+            Check(removePort > 0, "Tugboat PortId removal migration is missing.");
+            var removePortSql = migrator.GenerateScript(migrations[removePort - 1], migrations[removePort]);
+            Check(removePortSql.Contains("DROP COLUMN port_id") && !removePortSql.Contains("DROP TABLE"),
+                "RemoveTugboatPortId migration must drop port_id cleanly.");
             Check(db.Model.FindEntityType(typeof(TugboatOwner))!.FindProperty("FixedRate") == null
                 && new[] { "Agent", "Address2", "Address3", "Landline1", "Landline2", "Mobile1", "Mobile2" }
                     .All(property => db.Model.FindEntityType(typeof(Principal))!.FindProperty(property) == null),
                 "Retired master-file fields remain mapped.");
-            string lastMigration = "20261019045214_RemoveUnusedMsapCustomerFields";
-            string cleanupSql = migrator.GenerateScript("20261018082734_RemoveOtherTugSupplierLinks", lastMigration);
-            Check(cleanupSql.Contains("DROP COLUMN has_sbma") && cleanupSql.Contains("DROP COLUMN commission_rate")
-                && !cleanupSql.Contains("ALTER TABLE msap.mmsi_vessel_schedules"),
-                "Cleanup migration SQL does not preserve the schedule SBMA setting.");
-            string rollbackSql = migrator.GenerateScript(lastMigration, "20261018082734_RemoveOtherTugSupplierLinks");
-            Check(rollbackSql.Contains("ADD has_sbma") && rollbackSql.Contains("ADD commission_rate"),
-                "Cleanup rollback does not restore the retired columns.");
 
-
-            string folder = Path.Combine("Docs", "MSAP", "CSVs for Imports");
+            string folder = Path.Combine("REFERENCES", "MSAP - LEGACY DATA");
             if (Directory.Exists(folder))
             {
                 await CheckPrincipalAddressesAsync(folder);
+                await CheckCustomerAndTugboatLegacyCsvsAsync(folder);
                 int files = 0;
                 int records = 0;
                 int unknownFlags = 0;
@@ -213,7 +261,7 @@ namespace Checks.MSAP
                         }
                     }
                 }
-                Console.WriteLine($"Source CSV inspection: {files} master/rate files, {records} rows, {unknownFlags} blank VAT/ownership flags needing confirmation. No database used.");
+                Console.WriteLine($"Source CSV inspection ({folder}): {files} master/rate files, {records} rows, {unknownFlags} blank VAT/ownership flags needing confirmation. No database used.");
             }
             foreach (string field in new[] { "CommissioneeId", "CommissionRate", "Commissionees", "Commissionee", "StationCode",
                 "CreditLimit", "CreditLimitAsOfToday", "RetentionRate", "HasMultipleTerms", "RequiresPriceAdjustment" })
@@ -240,31 +288,54 @@ namespace Checks.MSAP
                 csv.ReadHeader();
                 while (await csv.ReadAsync())
                 {
-                    expected[csv.GetField("RECID")!] = string.Join(" ", new[] { "ADDRESS1", "ADDRESS2", "ADDRESS3" }
+                    var key = csv.GetField("AGENT")!.Trim().PadLeft(4, '0') + "/" + csv.GetField("NUMBER")!.Trim().PadLeft(4, '0');
+                    expected[key] = string.Join(" ", new[] { "ADDRESS1", "ADDRESS2", "ADDRESS3" }
                         .Select(column => csv.GetField(column)?.Trim() ?? string.Empty)
-                        .Where(value => value.Any(character => character != '-')));
+                        .Where(value => value.Any(character => character != '-' && !char.IsWhiteSpace(character))));
                 }
             }
             await using var input = File.OpenRead(path);
             var rows = await MasterFileImportCsv.ReadAsync(new FormFile(input, 0, input.Length, "Files", "principal.csv"), default);
-            Check(rows.All(row => row.Text("ADDRESS") == expected[row.Text("RECID")]), "Source Principal CSV lost address lines.");
-            string workbook = Path.Combine(folder, "TEST DATA", "PRINCIPAL TEST IMPORT DATA.xlsx");
-            if (File.Exists(workbook))
-            {
-                await using var stream = File.OpenRead(workbook);
-                var sheets = await MasterFileImportWorkbook.ReadAsync(new FormFile(stream, 0, stream.Length, "Files", Path.GetFileName(workbook)), default);
-                var principals = sheets.Single(sheet => sheet.Kind == "principal").Rows;
-                Check(principals.Count == expected.Count && principals.All(row => row.Text("ADDRESS") == expected[row.Text("RECID")]),
-                    "TEST DATA Principal workbook lost address lines from the original CSV.");
-            }
+            Check(rows.All(row => row.Text("ADDRESS") == expected[row.Code("AGENT", 4) + "/" + row.Code("NUMBER", 4)]), "Source Principal CSV lost address lines.");
+            Check(rows.All(row => row.Text("TIN").Length == 0 || Regex.IsMatch(row.Text("TIN"), @"^\d{3}-\d{3}-\d{3}-\d{5}$")),
+                "Principal CSV left uncleaned VFP TIN masks or unpadded TINs.");
             var document = new MasterFileImportDocument { Kind = "principal", FileName = "principal.csv",
                 Rows = rows.Select(row => new MasterFileImportRow { Row = row.Number, Fields = row.Fields.ToDictionary(pair => pair.Key, pair => pair.Value) }).ToList() };
             await using var cleaned = new MemoryStream(await MasterFileImportWorkbook.WriteAsync([document], default));
             var returned = await MasterFileImportWorkbook.ReadAsync(new FormFile(cleaned, 0, cleaned.Length, "Files", "cleaned.xlsx"), default);
-            Check(returned.Single().Rows.All(row => row.Text("ADDRESS") == expected[row.Text("RECID")]),
+            Check(returned.Single().Rows.All(row => row.Text("ADDRESS") == expected[row.Code("AGENT", 4) + "/" + row.Code("NUMBER", 4)]),
                 "Cleaned Principal workbook dropped or duplicated address lines.");
             await CheckBillingPrintAddressAsync(rows.First().Text("ADDRESS"));
-            Console.WriteLine($"PASS: {expected.Count} Principal source addresses survive CSV, TEST DATA workbook and cleaned-workbook round-trip; billing print retains the complete address.");
+            Console.WriteLine($"PASS: {expected.Count} Principal source addresses survive CSV and cleaned-workbook round-trip; billing print retains the complete address.");
+        }
+
+        private static async Task CheckCustomerAndTugboatLegacyCsvsAsync(string folder)
+        {
+            await using (var customerStream = File.OpenRead(Path.Combine(folder, "customer.csv")))
+            {
+                var customers = await MasterFileImportCsv.ReadAsync(new FormFile(customerStream, 0, customerStream.Length, "Files", "customer.csv"), default);
+                Check(customers.Count == 94, $"Expected 94 legacy customers, found {customers.Count}.");
+                Check(customers.All(row => !row.Fields.ContainsKey("ADDRESS1") && !row.Fields.ContainsKey("ADDRESS2") && !row.Fields.ContainsKey("ADDRESS3")),
+                    "Customer CSV retained legacy ADDRESS1-3 fields.");
+                Check(customers.All(row => row.Text("TIN").Length == 0 || Regex.IsMatch(row.Text("TIN"), @"^\d{3}-\d{3}-\d{3}-\d{5}$")),
+                    "Customer CSV left uncleaned VFP TIN masks or unpadded TINs.");
+            }
+            await using (var tugboatStream = File.OpenRead(Path.Combine(folder, "tugboat.csv")))
+            {
+                var tugboats = await MasterFileImportCsv.ReadAsync(new FormFile(tugboatStream, 0, tugboatStream.Length, "Files", "tugboat.csv"), default);
+                var ownedCount = tugboats.Count(row => row.Text("OWNER").Length == 0);
+                var externalCount = tugboats.Count(row => row.Text("OWNER").Length > 0);
+                Check(tugboats.Count == 159 && ownedCount == 12 && externalCount == 147
+                    && tugboats.All(row => !row.Fields.ContainsKey("COMPANYOWN")),
+                    $"Expected 12 owned and 147 external tugboats without conflicts, found {ownedCount} owned / {externalCount} external.");
+                var document = new MasterFileImportDocument { Kind = "tugboat", FileName = "tugboat.csv",
+                    Rows = tugboats.Select(row => new MasterFileImportRow { Row = row.Number, Fields = row.Fields.ToDictionary(pair => pair.Key, pair => pair.Value) }).ToList() };
+                await using var cleaned = new MemoryStream(await MasterFileImportWorkbook.WriteAsync([document], default));
+                var returned = await MasterFileImportWorkbook.ReadAsync(new FormFile(cleaned, 0, cleaned.Length, "Files", "tugboat-cleaned.xlsx"), default);
+                Check(returned.Single().Rows.Count == 159 && returned.Single().Rows.Count(row => row.Text("OWNER").Length == 0) == 12,
+                    "Cleaned Tugboat workbook lost ownership counts on round-trip.");
+            }
+            Console.WriteLine("PASS: 94 Customer TINs/addresses and 159 Tugboat records (12 owned, 147 external) verified against REFERENCES/MSAP - LEGACY DATA.");
         }
 
         private static async Task CheckBillingPrintAddressAsync(string address)

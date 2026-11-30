@@ -12,20 +12,12 @@ using IBS.Models.MSAP.Enums;
 using IBS.Models.MSAP.ViewModels;
 using IBS.Utility.MSAP.Constants;
 using IBS.Utility.MSAP.Helpers;
-using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 
 namespace IBS.Services.MSAP
 {
     public class MasterFileImportService(MsapDbContext db, IUnitOfWork work, RateUploadService rates)
     {
-        public async Task PopulateAsync(MasterFileImportViewModel model, CancellationToken ct)
-        {
-            var ports = await db.MsapPorts.AsNoTracking().OrderBy(port => port.PortName)
-                .Select(port => new SelectListItem { Value = port.PortNumber, Text = port.PortNumber + " - " + port.PortName }).ToListAsync(ct);
-            model.Ports = model.Ports.Concat(ports).DistinctBy(port => port.Value).OrderBy(port => port.Text).ToList();
-        }
-
         public async Task ProcessAsync(MasterFileImportViewModel model, string userId, bool import, CancellationToken ct)
         {
             string? reviewed = model.ReviewedFingerprint;
@@ -134,7 +126,7 @@ namespace IBS.Services.MSAP
                 var masters = await db.MsapTugMasters.ToListAsync(ct);
                 var vessels = await db.MsapVessels.ToListAsync(ct);
                 var terminals = await db.MsapTerminals.Include(item => item.Port).ToListAsync(ct);
-                var tugs = await db.MsapTugboats.Include(item => item.TugboatOwner).Include(item => item.Port).ToListAsync(ct);
+                var tugs = await db.MsapTugboats.Include(item => item.TugboatOwner).ToListAsync(ct);
                 var principals = await db.MsapPrincipals.Include(item => item.Customer).ToListAsync(ct);
                 var terms = (await work.Terms.GetAllAsync(null, ct)).ToList();
                 var storedCounts = new Dictionary<string, int>
@@ -155,10 +147,9 @@ namespace IBS.Services.MSAP
                         .ToDictionary(property => property.Metadata.Name, property => property.CurrentValue) }));
                 string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
                 {
-                    baseline, rateDraftCount, Terms = terms.OrderBy(term => term.TermsCode).Select(term => new { term.TermsCode, term.NumberOfDays, term.NumberOfMonths }), model.UpdateExisting, model.NewTugboatPortCode, model.NonVatableTaxType,
+                    baseline, rateDraftCount, Terms = terms.OrderBy(term => term.TermsCode).Select(term => new { term.TermsCode, term.NumberOfDays, term.NumberOfMonths }), model.UpdateExisting, model.NonVatableTaxType,
                     Sources = sources.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, pair.Value.File, pair.Value.Rows })
                 }))));
-                var seenRecIds = new HashSet<string>();
                 var seenCodes = new HashSet<string>();
                 var stagedRates = new List<(MasterFileImportCsv.Row Row, Customer Customer, Port Port, Terminal Terminal, Service Service, DateOnly Date, decimal Tariff, decimal Baf)>();
                 foreach (string kind in MasterFileImportColumns.Kinds)
@@ -173,11 +164,6 @@ namespace IBS.Services.MSAP
                         model.Items.Add(item);
                         try
                         {
-                            string legacyId = row.Text("RECID");
-                            if (legacyId.Length > 10 || legacyId.Length > 0 && !seenRecIds.Add(kind + "|" + legacyId))
-                            {
-                                throw new InvalidDataException("RECID is too long or repeated in this file.");
-                            }
                             switch (kind)
                             {
                                 case "tariff":
@@ -223,7 +209,6 @@ namespace IBS.Services.MSAP
                                     item.Name = rateCustomer.CustomerName + " / " + rateService.ServiceName;
                                     item.Action = "Stage rates";
                                     item.Changes = $"Tariff {tariff:N4}; final BAF {baf:N4}. Two independent drafts; live rates remain unchanged until approval.";
-                                    item.Warning = row.Text("TYPE").Length > 0 ? $"Legacy vessel type {row.Text("TYPE")} retained as provenance. Current lookup is customer/terminal/service/date; review this scope before approval." : null;
                                     stagedRates.Add((row, rateCustomer, ratePort, rateTerminal, rateService, effectiveDate, tariff, baf));
                                     break;
                                 case "bankacct":
@@ -243,6 +228,10 @@ namespace IBS.Services.MSAP
                                     string vatType = row.Text("VATTYPE");
                                     if (vatType.Length == 0)
                                     {
+                                        if (row.Text("VATABLE").Length == 0)
+                                        {
+                                            throw new InvalidDataException("VATTYPE is missing. Confirm Vatable, Exempt or Zero-Rated per customer.");
+                                        }
                                         bool vatable = row.Flag("VATABLE");
                                         if (!vatable && model.NonVatableTaxType is not (MsapConstants.VatType_Exempt or MsapConstants.VatType_ZeroRated))
                                         {
@@ -254,21 +243,22 @@ namespace IBS.Services.MSAP
                                     {
                                         throw new InvalidDataException("VATTYPE must be Vatable, Exempt or Zero-Rated.");
                                     }
-                                    string address = string.Join(" ", new[] { row.Text("ADDRESS1"), row.Text("ADDRESS2"), row.Text("ADDRESS3") }.Where(value => value.Length > 0));
+                                    string address = row.Text("ADDRESS");
+                                    var tin = MasterFileImportCsv.NormalizeTin(row.Text("TIN"));
                                     string customerTerms = ResolveTerms(row.PaymentTerms(), terms);
                                     Apply(customers, customer => customer.CustomerCode, new Customer
                                     {
-                                        CustomerCode = item.Code, CustomerName = item.Name, Address1 = row.Text("ADDRESS1"), Address2 = row.Text("ADDRESS2"),
-                                        Address3 = row.Text("ADDRESS3"), CustomerAddress = address, CustomerTin = row.Text("TIN"), BusinessStyle = row.Text("BUSINESS"),
+                                        CustomerCode = item.Code, CustomerName = item.Name,
+                                        CustomerAddress = address, CustomerTin = tin, BusinessStyle = row.Text("BUSINESS"),
                                         CustomerTerms = customerTerms, VatType = vatType,
                                         WithHoldingTax = FlagOrExisting(row, "WHT", existingCustomer?.WithHoldingTax),
                                         WithHoldingVat = FlagOrExisting(row, "WVAT", existingCustomer?.WithHoldingVat),
                                         DefaultCosDiscountPercent = DiscountOrExisting(row, existingCustomer?.DefaultCosDiscountPercent),
                                         IsActive = row.Flag("ACTIVE"), Company = MsapConstants.Company_MMSI, CustomerType = "Industrial", Type = "Documented",
                                         ZipCode = row.Text("ZIP").Length > 0 ? row.Text("ZIP") : existingCustomer?.ZipCode ?? string.Empty,
-                                        CreatedBy = actor.Name.Trim(), CreatedDate = DateTimeHelper.GetCurrentPhilippineTime(), MsapRecId = legacyId
-                                    }, "CustomerName,Address1,Address2,Address3,CustomerAddress,CustomerTin,ZipCode,BusinessStyle,CustomerTerms,VatType,WithHoldingTax,WithHoldingVat,DefaultCosDiscountPercent,IsActive,MsapRecId", model, item, seenCodes);
-                                    if (address.Length == 0 || !Regex.IsMatch(row.Text("TIN"), @"^\d{3}-\d{3}-\d{3}-\d{5}$"))
+                                        CreatedBy = actor.Name.Trim(), CreatedDate = DateTimeHelper.GetCurrentPhilippineTime()
+                                    }, "CustomerName,CustomerAddress,CustomerTin,ZipCode,BusinessStyle,CustomerTerms,VatType,WithHoldingTax,WithHoldingVat,DefaultCosDiscountPercent,IsActive", model, item, seenCodes);
+                                    if (address.Length == 0 || !Regex.IsMatch(tin, @"^\d{3}-\d{3}-\d{3}-\d{5}$"))
                                     {
                                         item.Warning = "Address/TIN is missing or the TIN differs from the current Customer form format. Source text is retained without a generated identity; review the Customer master before financial use.";
                                     }
@@ -276,27 +266,26 @@ namespace IBS.Services.MSAP
                                 case "port":
                                     item.Code = row.Code("NUMBER", 3);
                                     item.Name = row.Required("NAME");
-                                    Apply(ports, port => port.PortNumber, new Port { PortNumber = item.Code, PortName = item.Name,
-                                        MsapRecId = legacyId },
-                                        "PortName,MsapRecId", model, item, seenCodes);
+                                    Apply(ports, port => port.PortNumber, new Port { PortNumber = item.Code, PortName = item.Name },
+                                        "PortName", model, item, seenCodes);
                                     break;
                                 case "services":
                                     item.Code = row.Code("NUMBER", 3);
                                     item.Name = row.Required("DESC");
-                                    Apply(services, service => service.ServiceNumber, new Service { ServiceNumber = item.Code, ServiceName = item.Name, MsapRecId = legacyId },
-                                        "ServiceName,MsapRecId", model, item, seenCodes);
+                                    Apply(services, service => service.ServiceNumber, new Service { ServiceNumber = item.Code, ServiceName = item.Name },
+                                        "ServiceName", model, item, seenCodes);
                                     break;
                                 case "tugboatowner":
                                     item.Code = row.Code("NUMBER", 3);
                                     item.Name = row.Required("NAME");
-                                    Apply(owners, owner => owner.TugboatOwnerNumber, new TugboatOwner { TugboatOwnerNumber = item.Code, TugboatOwnerName = item.Name, MsapRecId = legacyId },
-                                        "TugboatOwnerName,MsapRecId", model, item, seenCodes);
+                                    Apply(owners, owner => owner.TugboatOwnerNumber, new TugboatOwner { TugboatOwnerNumber = item.Code, TugboatOwnerName = item.Name },
+                                        "TugboatOwnerName", model, item, seenCodes);
                                     break;
                                 case "tugmaster":
                                     item.Code = row.Required("EMPNO");
                                     item.Name = row.Required("NAME");
-                                    Apply(masters, master => master.TugMasterNumber, new TugMaster { TugMasterNumber = item.Code, TugMasterName = item.Name, IsActive = row.Flag("ACTIVE"), MsapRecId = legacyId },
-                                        "TugMasterName,IsActive,MsapRecId", model, item, seenCodes);
+                                    Apply(masters, master => master.TugMasterNumber, new TugMaster { TugMasterNumber = item.Code, TugMasterName = item.Name, IsActive = row.Flag("ACTIVE") },
+                                        "TugMasterName,IsActive", model, item, seenCodes);
                                     break;
                                 case "vessel":
                                     item.Code = row.Code("NUMBER", 4);
@@ -307,8 +296,8 @@ namespace IBS.Services.MSAP
                                         "F" or "FOREIGN" => "FOREIGN",
                                         _ => throw new InvalidDataException("Vessel TYPE must be L/LOCAL or F/FOREIGN.")
                                     };
-                                    Apply(vessels, vessel => vessel.VesselNumber, new Vessel { VesselNumber = item.Code, VesselName = item.Name, VesselType = vesselType, MsapRecId = legacyId },
-                                        "VesselName,VesselType,MsapRecId", model, item, seenCodes);
+                                    Apply(vessels, vessel => vessel.VesselNumber, new Vessel { VesselNumber = item.Code, VesselName = item.Name, VesselType = vesselType },
+                                        "VesselName,VesselType", model, item, seenCodes);
                                     break;
                                 case "terminal":
                                     var terminalCode = row.TerminalCode();
@@ -318,30 +307,34 @@ namespace IBS.Services.MSAP
                                     item.Name = row.Required("NAME");
                                     Apply(terminals, terminal => terminal.Port.PortNumber + "-" + terminal.TerminalNumber,
                                         new Terminal { TerminalNumber = terminalCode.Terminal, TerminalName = item.Name, Port = terminalPort, PortId = terminalPort.PortId,
-                                            IsIoc = FlagOrExisting(row, "IOC", terminals.FirstOrDefault(terminal => terminal.Port.PortNumber == terminalCode.Port && terminal.TerminalNumber == terminalCode.Terminal)?.IsIoc), MsapRecId = legacyId },
-                                        "TerminalName,IsIoc,MsapRecId", model, item, seenCodes);
+                                            IsIoc = FlagOrExisting(row, "IOC", terminals.FirstOrDefault(terminal => terminal.Port.PortNumber == terminalCode.Port && terminal.TerminalNumber == terminalCode.Terminal)?.IsIoc) },
+                                        "TerminalName,IsIoc", model, item, seenCodes);
                                     break;
                                 case "tugboat":
                                     item.Code = row.Code("NUMBER", 3);
                                     item.Name = row.Required("NAME");
-                                    bool owned = row.Flag("COMPANYOWN");
-                                    string ownerCode = row.Text("OWNER");
-                                    var owner = ownerCode is "" or "000" ? null : owners.SingleOrDefault(value => value.TugboatOwnerNumber == ownerCode.PadLeft(3, '0'))
-                                        ?? throw new InvalidDataException($"Owner {ownerCode} was not found. Include tugboatowner.csv or correct the owner code.");
-                                    if (!owned && owner == null)
+                                    var ownerCode = row.Text("OWNER");
+                                    var hasOwner = ownerCode is not ("" or "000");
+                                    var owned = !hasOwner;
+                                    if (row.Text("COMPANYOWN").Length > 0)
                                     {
-                                        throw new InvalidDataException("An external tugboat requires a real owner code; 000 is not an external provider.");
+                                        var explicitOwned = row.Flag("COMPANYOWN");
+                                        if (!explicitOwned && !hasOwner)
+                                        {
+                                            throw new InvalidDataException("An external tugboat requires a real owner code; 000 is not an external provider.");
+                                        }
+                                        if (explicitOwned && hasOwner)
+                                        {
+                                            throw new InvalidDataException("A company-owned tugboat must not have an external owner code.");
+                                        }
                                     }
-                                    var existingTug = tugs.SingleOrDefault(tug => tug.TugboatNumber == item.Code);
-                                    var homePort = existingTug?.Port ?? (row.Text("PORT").Length > 0
-                                        ? ports.SingleOrDefault(port => port.PortNumber == row.Code("PORT", 3))
-                                        : ports.SingleOrDefault(port => port.PortNumber == model.NewTugboatPortCode))
-                                        ?? throw new InvalidDataException("Select a home port for new tugboats, or provide a PORT code column. Existing home ports are preserved.");
+                                    var owner = !hasOwner ? null : owners.SingleOrDefault(value => value.TugboatOwnerNumber == ownerCode.PadLeft(3, '0'))
+                                        ?? throw new InvalidDataException($"Owner {ownerCode} was not found. Include tugboatowner.csv or correct the owner code.");
                                     Apply(tugs, tug => tug.TugboatNumber, new Tugboat
                                     {
                                         TugboatNumber = item.Code, TugboatName = item.Name, IsCompanyOwned = owned, TugboatOwner = owner,
-                                        TugboatOwnerId = owner?.TugboatOwnerId, Port = homePort, PortId = homePort.PortId, MsapRecId = legacyId
-                                    }, "TugboatName,IsCompanyOwned,TugboatOwner,MsapRecId", model, item, seenCodes);
+                                        TugboatOwnerId = owner?.TugboatOwnerId
+                                    }, "TugboatName,IsCompanyOwned,TugboatOwner", model, item, seenCodes);
                                     break;
                                 case "principal":
                                     string agent = row.Code("AGENT", 4);
@@ -355,9 +348,9 @@ namespace IBS.Services.MSAP
                                     {
                                         PrincipalNumber = principalCode, PrincipalName = item.Name, Customer = customer, CustomerId = customer.CustomerId,
                                         Address = row.Text("ADDRESS"),
-                                        TIN = row.Text("TIN"), BusinessType = row.Text("BUSINESS"), Terms = principalTerms,
-                                        IsActive = row.Flag("ACTIVE"), IsVatable = row.Flag("VATABLE"), MsapRecId = legacyId
-                                    }, "PrincipalName,Address,TIN,BusinessType,Terms,IsActive,IsVatable,MsapRecId", model, item, seenCodes);
+                                        TIN = MasterFileImportCsv.NormalizeTin(row.Text("TIN")), BusinessType = row.Text("BUSINESS"), Terms = principalTerms,
+                                        IsActive = row.Flag("ACTIVE"), IsVatable = row.Flag("VATABLE")
+                                    }, "PrincipalName,Address,TIN,BusinessType,Terms,IsActive,IsVatable", model, item, seenCodes);
                                     break;
                             }
                         }
@@ -369,8 +362,6 @@ namespace IBS.Services.MSAP
                         }
                     }
                 }
-                model.Ports = ports.OrderBy(port => port.PortName)
-                    .Select(port => new SelectListItem { Value = port.PortNumber, Text = port.PortNumber + " - " + port.PortName }).ToList();
                 if (model.Errors.Count > 0)
                 {
                     return;
@@ -403,8 +394,7 @@ namespace IBS.Services.MSAP
                             {
                                 RowNumber = index + 1, CustomerId = entry.Customer.CustomerId, PortId = entry.Port.PortId,
                                 TerminalId = entry.Terminal.TerminalId, ServiceId = entry.Service.ServiceId,
-                                EffectiveDate = entry.Date, Amount = kind == RateTableKind.Tariff ? entry.Tariff : entry.Baf,
-                                LegacySourceId = entry.Row.Text("RECID"), LegacyVesselType = entry.Row.Text("TYPE")
+                                EffectiveDate = entry.Date, Amount = kind == RateTableKind.Tariff ? entry.Tariff : entry.Baf
                             }).ToList()
                         };
                         var saved = await rates.SaveDraftAsync(draft, userId, ct);
@@ -499,6 +489,18 @@ namespace IBS.Services.MSAP
                         }
                     }
                     original.Fields = row.Fields.ToDictionary(pair => pair.Key, pair => pair.Value.Trim(), StringComparer.OrdinalIgnoreCase);
+                    if (source.Kind is "customer" or "principal" && original.Fields.TryGetValue("TIN", out var editedTin))
+                    {
+                        original.Fields["TIN"] = MasterFileImportCsv.NormalizeTin(editedTin);
+                    }
+                    if (source.Kind == "tugboat" && original.Fields.TryGetValue("OWNER", out var editedOwner))
+                    {
+                        if (editedOwner == "000")
+                        {
+                            original.Fields["OWNER"] = string.Empty;
+                        }
+                        original.Fields.Remove("COMPANYOWN");
+                    }
                 }
             }
         }
@@ -524,32 +526,17 @@ namespace IBS.Services.MSAP
                 throw new InvalidDataException("Stored business code is ambiguous. Clean duplicate master records before importing.");
             }
             T? existing = matches.SingleOrDefault();
-            string? legacy = proposed.Metadata.FindProperty("MsapRecId") != null ? proposed.Property("MsapRecId").CurrentValue as string : null;
-            if (!string.IsNullOrEmpty(legacy) && records.Any(record => !ReferenceEquals(record, existing)
-                && db.Entry(record).Property("MsapRecId").CurrentValue as string == legacy))
-            {
-                throw new InvalidDataException("RECID already belongs to another business code. Resolve the identity conflict explicitly.");
-            }
             if (existing == null)
             {
                 item.Action = "Add";
                 item.Changes = string.Join("; ", fields.Split(',').Select(field => Label(field) + ": "
                     + (proposed.Metadata.FindNavigation(field) != null ? ReferenceCode(proposed.Reference(field).CurrentValue)
                         : JsonSerializer.Serialize(proposed.Property(field).CurrentValue))));
-                if (candidate is Tugboat tug)
-                {
-                    item.Changes += "; Home port: " + tug.Port.PortNumber;
-                }
                 records.Add(candidate);
                 db.Add(candidate);
                 return;
             }
             var current = db.Entry(existing);
-            string? storedLegacy = legacy != null ? current.Property("MsapRecId").CurrentValue as string : null;
-            if (!string.IsNullOrEmpty(legacy) && !string.IsNullOrEmpty(storedLegacy) && storedLegacy != legacy)
-            {
-                throw new InvalidDataException("Business code belongs to another RECID. Resolve the identity conflict explicitly.");
-            }
             var changes = new List<string>();
             foreach (string field in fields.Split(','))
             {
@@ -569,7 +556,7 @@ namespace IBS.Services.MSAP
                 }
                 object? oldValue = current.Property(field).CurrentValue;
                 object? newValue = proposed.Property(field).CurrentValue;
-                if (Equals(oldValue, newValue) || field == "MsapRecId" && string.IsNullOrEmpty(newValue as string))
+                if (Equals(oldValue, newValue))
                 {
                     continue;
                 }
@@ -590,7 +577,7 @@ namespace IBS.Services.MSAP
 
         private static string Label(string property)
         {
-            return property == "MsapRecId" ? "Source record ID" : Regex.Replace(property, "([a-z])([A-Z])", "$1 $2");
+            return Regex.Replace(property, "([a-z])([A-Z])", "$1 $2");
         }
     }
 }

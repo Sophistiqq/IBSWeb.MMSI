@@ -17,9 +17,5 @@ namespace IBS.Models.MSAP.MasterFile
         [StringLength(50, ErrorMessage = "Port name cannot exceed 50 characters.")]
         [Column(TypeName = "varchar(50)")]
         public string PortName { get; set; } = null!;
-
-        [StringLength(10)]
-        [Column("msap_recid", TypeName = "varchar(10)")]
-        public string? MsapRecId { get; set; }
     }
 }
