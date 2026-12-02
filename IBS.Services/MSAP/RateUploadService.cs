@@ -909,9 +909,13 @@ namespace IBS.Services.MSAP
                         {
                             CustomerId = row.CustomerId, PortId = row.PortId, TerminalId = row.TerminalId,
                             ServiceId = row.ServiceId, AsOfDate = row.EffectiveDate,
-                            WaiveMinimumHours = priorBafWaiveByKey.GetValueOrDefault((row.CustomerId, row.TerminalId, row.ServiceId)),
+                            WaiveMinimumHours = row.WaiveMinimumHours || priorBafWaiveByKey.GetValueOrDefault((row.CustomerId, row.TerminalId, row.ServiceId)),
                             CreatedBy = update.UploadedBy, CreatedDate = now
                         };
+                    if (row.WaiveMinimumHours)
+                    {
+                        rate.WaiveMinimumHours = true;
+                    }
                     rate.Amount = row.Amount!.Value;
                     rate.FuelFactorLiters = row.FuelFactorLiters is > 0m ? row.FuelFactorLiters : null;
                     rate.UpdateBy = actor.Name.Trim();
