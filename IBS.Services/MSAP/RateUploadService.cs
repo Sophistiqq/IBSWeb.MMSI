@@ -220,6 +220,7 @@ namespace IBS.Services.MSAP
                     TariffStoredAmount = t.StoredAmount,
                     TariffFuelFactorLiters = t.FuelFactorLiters,
                     TariffStoredFuelFactorLiters = t.StoredFuelFactorLiters,
+                    TariffSplitAcrossScheduleTickets = t.SplitAcrossScheduleTickets,
                     BafEffectiveDate = bafCycleStart,
                     IsPendingTariff = t.Amount is not > 0,
                     IsPendingBaf = true
@@ -236,6 +237,7 @@ namespace IBS.Services.MSAP
                 item.BafBaselineRateId = b.BaselineRateId;
                 item.BafFuelFactorLiters = b.FuelFactorLiters;
                 item.BafStoredFuelFactorLiters = b.StoredFuelFactorLiters;
+                item.BafWaiveMinimumHours = b.WaiveMinimumHours;
                 if (isCurrentCycle)
                 {
                     item.BafEffectiveDate = b.EffectiveDate;
@@ -407,6 +409,7 @@ namespace IBS.Services.MSAP
                     VesselType = rate.VesselType,
                     FuelFactorLiters = rate.FuelFactorLiters,
                     StoredFuelFactorLiters = rate.FuelFactorLiters,
+                    SplitAcrossScheduleTickets = rate.SplitAcrossScheduleTickets,
                     EffectiveDate = rate.AsOfDate, Amount = rate.Dispatch, ExistingRateId = rate.TariffRateId, BaselineRateId = rate.TariffRateId,
                     BaselineDate = rate.AsOfDate, StoredAmount = rate.Dispatch, BaselineUpdatedAt = rate.UpdateDate ?? rate.CreatedDate,
                     CreatedBy = rate.CreatedBy, CreatedAt = rate.CreatedDate, UpdatedBy = rate.UpdateBy,
@@ -424,6 +427,7 @@ namespace IBS.Services.MSAP
                     ServiceId = rate.ServiceId, ServiceCode = rate.Service.ServiceNumber, ServiceName = rate.Service.ServiceName,
                     FuelFactorLiters = rate.FuelFactorLiters,
                     StoredFuelFactorLiters = rate.FuelFactorLiters,
+                    WaiveMinimumHours = rate.WaiveMinimumHours,
                     EffectiveDate = rate.AsOfDate, Amount = rate.Amount, ExistingRateId = rate.BafRateId, BaselineRateId = rate.BafRateId,
                     BaselineDate = rate.AsOfDate, StoredAmount = rate.Amount, BaselineUpdatedAt = rate.UpdateDate ?? rate.CreatedDate,
                     CreatedBy = rate.CreatedBy, CreatedAt = rate.CreatedDate, UpdatedBy = rate.UpdateBy,
@@ -848,17 +852,42 @@ namespace IBS.Services.MSAP
                 ? await _db.MsapBafRates.Where(r => existingBafIds.Contains(r.BafRateId)).ToDictionaryAsync(r => r.BafRateId, ct)
                 : [];
 
+            var newCustomerIds = rows.Where(r => !r.ExistingRateId.HasValue).Select(r => r.CustomerId).Distinct().ToList();
+            var priorTariffSplitByKey = update.RateKind == RateTableKind.Tariff && newCustomerIds.Count != 0
+                ? (await _db.MsapTariffRates.AsNoTracking()
+                    .Where(r => newCustomerIds.Contains(r.CustomerId))
+                    .Select(r => new { r.CustomerId, r.TerminalId, r.ServiceId, r.VesselType, r.AsOfDate, r.TariffRateId, r.SplitAcrossScheduleTickets })
+                    .ToListAsync(ct))
+                    .GroupBy(r => (r.CustomerId, r.TerminalId, r.ServiceId, MsapConstants.NormalizeTariffVesselType(r.VesselType)))
+                    .ToDictionary(
+                        g => g.Key,
+                        g => g.OrderByDescending(x => x.AsOfDate).ThenByDescending(x => x.TariffRateId).First().SplitAcrossScheduleTickets)
+                : new Dictionary<(int CustomerId, int TerminalId, int ServiceId, string? VesselType), bool>();
+
+            var priorBafWaiveByKey = update.RateKind == RateTableKind.BAF && newCustomerIds.Count != 0
+                ? (await _db.MsapBafRates.AsNoTracking()
+                    .Where(r => newCustomerIds.Contains(r.CustomerId))
+                    .Select(r => new { r.CustomerId, r.TerminalId, r.ServiceId, r.AsOfDate, r.BafRateId, r.WaiveMinimumHours })
+                    .ToListAsync(ct))
+                    .GroupBy(r => (r.CustomerId, r.TerminalId, r.ServiceId))
+                    .ToDictionary(
+                        g => g.Key,
+                        g => g.OrderByDescending(x => x.AsOfDate).ThenByDescending(x => x.BafRateId).First().WaiveMinimumHours)
+                : new Dictionary<(int CustomerId, int TerminalId, int ServiceId), bool>();
+
             foreach (var row in rows)
             {
                 if (update.RateKind == RateTableKind.Tariff)
                 {
+                    var normalizedVesselType = MsapConstants.NormalizeTariffVesselType(row.VesselType);
                     var rate = row.ExistingRateId.HasValue && existingTariffRates.TryGetValue(row.ExistingRateId.Value, out var foundTariff)
                         ? foundTariff
                         : new TariffRate
                         {
                             CustomerId = row.CustomerId, PortId = row.PortId, TerminalId = row.TerminalId,
                             ServiceId = row.ServiceId, AsOfDate = row.EffectiveDate,
-                            VesselType = MsapConstants.NormalizeTariffVesselType(row.VesselType),
+                            VesselType = normalizedVesselType,
+                            SplitAcrossScheduleTickets = priorTariffSplitByKey.GetValueOrDefault((row.CustomerId, row.TerminalId, row.ServiceId, normalizedVesselType)),
                             CreatedBy = update.UploadedBy, CreatedDate = now
                         };
                     rate.Dispatch = row.Amount!.Value;
@@ -876,7 +905,13 @@ namespace IBS.Services.MSAP
                 {
                     var rate = row.ExistingRateId.HasValue && existingBafRates.TryGetValue(row.ExistingRateId.Value, out var foundBaf)
                         ? foundBaf
-                        : new BafRate { CustomerId = row.CustomerId, PortId = row.PortId, TerminalId = row.TerminalId, ServiceId = row.ServiceId, AsOfDate = row.EffectiveDate, CreatedBy = update.UploadedBy, CreatedDate = now };
+                        : new BafRate
+                        {
+                            CustomerId = row.CustomerId, PortId = row.PortId, TerminalId = row.TerminalId,
+                            ServiceId = row.ServiceId, AsOfDate = row.EffectiveDate,
+                            WaiveMinimumHours = priorBafWaiveByKey.GetValueOrDefault((row.CustomerId, row.TerminalId, row.ServiceId)),
+                            CreatedBy = update.UploadedBy, CreatedDate = now
+                        };
                     rate.Amount = row.Amount!.Value;
                     rate.FuelFactorLiters = row.FuelFactorLiters is > 0m ? row.FuelFactorLiters : null;
                     rate.UpdateBy = actor.Name.Trim();

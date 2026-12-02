@@ -40,6 +40,8 @@ namespace IBS.Models.MSAP
 
         public decimal? FuelFactorLiters { get; set; }
 
+        public bool SplitAcrossScheduleTickets { get; set; }
+
         public string? ApprovedBy { get; set; }
         [Column(TypeName = "timestamp without time zone")]
         public DateTime? ApprovedAt { get; set; }

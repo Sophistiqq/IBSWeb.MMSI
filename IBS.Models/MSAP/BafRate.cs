@@ -19,6 +19,7 @@ namespace IBS.Models.MSAP
         public Service Service { get; set; } = null!;
         public decimal Amount { get; set; }
         public decimal? FuelFactorLiters { get; set; }
+        public bool WaiveMinimumHours { get; set; }
         public string? ApprovedBy { get; set; }
         [Column(TypeName = "timestamp without time zone")]
         public DateTime? ApprovedAt { get; set; }

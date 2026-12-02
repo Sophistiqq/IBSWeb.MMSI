@@ -83,6 +83,15 @@
         }
         return rateLookupCache.get(serviceId);
     };
+    const specialNotice = document.getElementById('scheduleSpecialConditionNotice');
+    const specialConditions = new Set();
+    const activeServiceCount = Math.max(1, Number(review.dataset.activeServiceCount || 0));
+    const renderSpecialNotice = () => {
+        if (!specialNotice || specialConditions.size === 0) return;
+        specialNotice.textContent = 'Heads-up — Special rate condition: ' + [...specialConditions].join(' · ');
+        specialNotice.hidden = false;
+    };
+
     review.querySelectorAll('[data-review-service]').forEach(async row => {
         if (row.dataset.watering === 'true') return;
         const cells = [...row.querySelectorAll('[data-review-rate]')];
@@ -94,7 +103,12 @@
                 const rate = kind === 'tariff' ? data.tariffRate : data.bafRate;
                 const found = data.exists && rate != null;
                 const manual = cell.dataset.manual === 'true';
+                const isSplitPackage = kind === 'tariff' && found && !manual && data.splitAcrossScheduleTickets === true;
+                const isWaiveBafMin = kind === 'baf' && found && !manual && data.waiveBafMinimumHours === true;
                 const formattedRate = found ? Number(rate).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 4}) : '';
+                const splitShare = isSplitPackage && activeServiceCount > 1
+                    ? (Number(rate) / activeServiceCount).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2})
+                    : formattedRate;
                 const cellVal = Number((cell.textContent || '').replace(/,/g, '').trim());
                 const isZero = manual && cellVal === 0;
                 const isZeroBaf = kind === 'baf' && isZero;
@@ -102,7 +116,7 @@
 
                 cell.parentElement.classList.toggle('schedule-review-attention', manual && !isZeroBaf);
                 cell.parentElement.classList.toggle('schedule-review-override', manual && found);
-                if (!manual) cell.textContent = found ? formattedRate : 'No table match';
+                if (!manual) cell.textContent = found ? (isSplitPackage ? splitShare : formattedRate) : 'No table match';
                 const sourceEl = cell.parentElement.querySelector('[data-rate-source]');
                 const captureWrapper = cell.parentElement.querySelector('.schedule-rate-capture-wrapper');
                 const hasCaptureBadge = Boolean(captureWrapper && captureWrapper.textContent && captureWrapper.textContent.trim().length > 0);
@@ -112,7 +126,22 @@
                         : isZeroTariff
                             ? (found ? 'Zero tariff · table estimate: ' + formattedRate : 'Zero tariff')
                             : (found ? 'Manual override · table estimate: ' + formattedRate : 'Manual rate · not saved to rate table')
-                    : found ? 'Table rate · planned date' : (hasCaptureBadge ? '' : 'Rate pending');
+                    : found
+                        ? isSplitPackage
+                            ? `Special: ₱${formattedRate} package split across ${activeServiceCount} services`
+                            : isWaiveBafMin
+                                ? 'Table rate · exact hours (no 1-hr min)'
+                                : 'Table rate · planned date'
+                        : (hasCaptureBadge ? '' : 'Rate pending');
+
+                if (isSplitPackage) {
+                    specialConditions.add(`Per-call package (₱${formattedRate} split evenly across ${activeServiceCount} assigned services)`);
+                    renderSpecialNotice();
+                }
+                if (isWaiveBafMin) {
+                    specialConditions.add('BAF uses exact fractional hours (no 1-hour minimum)');
+                    renderSpecialNotice();
+                }
 
                 if (manual && found && review.dataset.adoptUrl && row.dataset.entryId) {
                     let adoptBtn = cell.parentElement.querySelector('.schedule-adopt-rate');

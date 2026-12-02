@@ -271,6 +271,10 @@
                                             else
                                             {
                                                 <strong>@ticket.DispatchRate.ToString("N2")</strong> <span>(@(ticket.DispatchChargeType ?? "Per hour"))</span>
+                                                if (ticket.IsSplitPackageTariff)
+                                                {
+                                                    <small class="ui-caption ui-muted d-block">Special: per-call package split</small>
+                                                }
                                             }
                                             @if (basicRateChange != null && !string.IsNullOrWhiteSpace(basicRateChange.Before))
                                             {
@@ -285,6 +289,10 @@
                                             else
                                             {
                                                 <strong>@ticket.BAFRate.ToString("N2")</strong> <span>(@(ticket.BAFChargeType ?? "Per hour"))</span>
+                                                if (ticket.WaiveBafMinimumHours)
+                                                {
+                                                    <small class="ui-caption ui-muted d-block">Special: exact hrs (no 1-hr min)</small>
+                                                }
                                             }
                                             @if (bafRateChange != null && !string.IsNullOrWhiteSpace(bafRateChange.Before))
                                             {

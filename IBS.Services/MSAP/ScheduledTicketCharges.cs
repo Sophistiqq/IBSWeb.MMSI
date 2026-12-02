@@ -87,7 +87,8 @@ namespace IBS.Services.MSAP
                 DispatchNet = Amount(ticket.DispatchNetRevenue), BafNet = Amount(ticket.BAFNetRevenue),
                 Gross = Amount(ticket.TotalBilling), Net = Amount(ticket.TotalNetRevenue),
                 Tons = Amount(ticket.Tons ?? 0m),
-                IsManualTariffRate = includeTariffSource && ticket.IsManualTariffRate, ticket.IsManualBafRate
+                IsManualTariffRate = includeTariffSource && ticket.IsManualTariffRate, ticket.IsManualBafRate,
+                ticket.IsSplitPackageTariff, ticket.WaiveBafMinimumHours
             });
         }
 
@@ -117,6 +118,8 @@ namespace IBS.Services.MSAP
             ticket.BAFDiscount = 0;
             ticket.IsManualTariffRate = !isWatering && ManualTariffForServiceDate(ticket, entry, rate).HasValue;
             ticket.IsManualBafRate = !isWatering && ManualBafForServiceDate(ticket, schedule, entry, bafRate).HasValue;
+            ticket.IsSplitPackageTariff = false;
+            ticket.WaiveBafMinimumHours = false;
             ticket.DispatchRate = 0;
             ticket.BAFRate = 0;
             ticket.DispatchBillingAmount = 0;
@@ -151,9 +154,16 @@ namespace IBS.Services.MSAP
             }
             else
             {
-                decimal dispatchRate = ManualTariffForServiceDate(ticket, entry, rate) ?? rate!.Dispatch;
-                var bafAmount = ManualBafForServiceDate(ticket, schedule, entry, bafRate) ?? bafRate!.Amount;
-                ticket.DispatchChargeType = entry.TariffBasis == TariffChargeBasis.PerHour ? "Per hour" : "Per move";
+                var manualTariff = ManualTariffForServiceDate(ticket, entry, rate);
+                var manualBaf = ManualBafForServiceDate(ticket, schedule, entry, bafRate);
+                var isSplitPackage = !manualTariff.HasValue && rate!.SplitAcrossScheduleTickets;
+                var dispatchRate = manualTariff ?? (isSplitPackage
+                    ? ComputeSchedulePackageShare(rate!.Dispatch, schedule, entry)
+                    : rate!.Dispatch);
+                var bafAmount = manualBaf ?? bafRate!.Amount;
+                ticket.DispatchChargeType = isSplitPackage || entry.TariffBasis != TariffChargeBasis.PerHour
+                    ? "Per move"
+                    : "Per hour";
                 ticket.BAFChargeType = entry.BafMethod switch
                 {
                     BafCalculationMethod.PerHour => "Per hour",
@@ -164,12 +174,36 @@ namespace IBS.Services.MSAP
                 };
                 ticket.DispatchRate = dispatchRate;
                 ticket.BAFRate = bafAmount;
-                ticket.IsManualTariffRate = ManualTariffForServiceDate(ticket, entry, rate).HasValue;
-                ticket.IsManualBafRate = ManualBafForServiceDate(ticket, schedule, entry, bafRate).HasValue;
+                ticket.IsManualTariffRate = manualTariff.HasValue;
+                ticket.IsManualBafRate = manualBaf.HasValue;
+                ticket.IsSplitPackageTariff = isSplitPackage;
+                ticket.WaiveBafMinimumHours = !manualBaf.HasValue && bafRate!.WaiveMinimumHours;
             }
             ApplyDiscount(ticket, discount, isWateringOverride: isWatering);
             ticket.Status = MsapConstants.DispatchTicketStatus.ForBilling;
             return null;
+        }
+
+        public static decimal ComputePackageShare(decimal packageAmount, int activeCount, int index)
+        {
+            var normalizedTotal = Math.Round(packageAmount, 2, MidpointRounding.AwayFromZero);
+            if (activeCount <= 1 || index < 0 || index >= activeCount)
+            {
+                return normalizedTotal;
+            }
+            var baseShare = Math.Truncate((normalizedTotal / activeCount) * 100m) / 100m;
+            var remainderCents = (int)Math.Round((normalizedTotal - (baseShare * activeCount)) * 100m, MidpointRounding.AwayFromZero);
+            return index >= activeCount - remainderCents ? baseShare + 0.01m : baseShare;
+        }
+
+        private static decimal ComputeSchedulePackageShare(decimal packageAmount, VesselSchedule schedule, VesselScheduleServiceEntry entry)
+        {
+            var activeEntries = schedule.ServiceEntries
+                .Where(e => !e.CancelledAt.HasValue && (e.Service == null || !MsapConstants.IsWateringService(e.Service.ServiceNumber)))
+                .OrderBy(e => e.VesselScheduleServiceEntryId)
+                .ToList();
+            var index = activeEntries.FindIndex(e => e.VesselScheduleServiceEntryId == entry.VesselScheduleServiceEntryId);
+            return ComputePackageShare(packageAmount, activeEntries.Count, index);
         }
 
         public static void ApplyDiscount(DispatchTicket ticket, decimal discount, bool discountOnTariff = true, bool discountOnBaf = true, bool? isWateringOverride = null)
@@ -179,15 +213,18 @@ namespace IBS.Services.MSAP
                 throw new ArgumentOutOfRangeException(nameof(discount), "Discount must be between 0% and 100%.");
             }
             var billableHours = ticket.TotalHours > 0m ? ticket.TotalHours : (ticket.RawDurationHours ?? 0m);
-            var hours = Math.Max(Math.Round(billableHours, 2), 1m);
+            var dispatchHours = Math.Max(Math.Round(billableHours, 2), 1m);
+            var bafHours = ticket.WaiveBafMinimumHours && ticket.RawDurationHours is > 0m
+                ? Math.Round(ticket.RawDurationHours.Value, 2)
+                : dispatchHours;
             var isWatering = isWateringOverride ?? IsWatering(ticket);
             var quantity = isWatering && ticket.Tons is > 0m
                 ? ticket.Tons.Value
-                : ticket.DispatchChargeType == "Per hour" ? hours : 1m;
+                : ticket.DispatchChargeType == "Per hour" ? dispatchHours : 1m;
             var dispatchGross = ticket.DispatchRate * quantity;
             var bafGross = isWatering
                 ? 0m
-                : ticket.BAFRate * (ticket.BAFChargeType == "Per hour" ? hours : 1m);
+                : ticket.BAFRate * (ticket.BAFChargeType == "Per hour" ? bafHours : 1m);
             var tariffDiscount = discountOnTariff ? discount : 0m;
             var bafDiscount = discountOnBaf ? discount : 0m;
             ticket.DispatchDiscount = tariffDiscount;

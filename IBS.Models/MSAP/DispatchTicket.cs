@@ -167,6 +167,10 @@ namespace IBS.Models.MSAP
 
         public bool IsManualBafRate { get; set; }
 
+        public bool IsSplitPackageTariff { get; set; }
+
+        public bool WaiveBafMinimumHours { get; set; }
+
         public string? TariffBy { get; set; }
 
         [Column(TypeName = "timestamp without time zone")]

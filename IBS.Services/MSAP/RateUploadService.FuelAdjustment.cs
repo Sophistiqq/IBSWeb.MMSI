@@ -382,6 +382,28 @@ namespace IBS.Services.MSAP
                         && serviceIds.Contains(r.ServiceId))
                     .ToListAsync(ct);
 
+                var baselineBafIds = selectedRows
+                    .Where(r => r.RateKind == RateTableKind.BAF && r.BaselineRateId.HasValue)
+                    .Select(r => r.BaselineRateId!.Value)
+                    .Distinct()
+                    .ToList();
+                var baselineBafWaive = baselineBafIds.Count > 0
+                    ? await _db.MsapBafRates.AsNoTracking()
+                        .Where(r => baselineBafIds.Contains(r.BafRateId))
+                        .ToDictionaryAsync(r => r.BafRateId, r => r.WaiveMinimumHours, ct)
+                    : new Dictionary<int, bool>();
+
+                var baselineTariffIds = selectedRows
+                    .Where(r => r.RateKind == RateTableKind.Tariff && r.BaselineRateId.HasValue)
+                    .Select(r => r.BaselineRateId!.Value)
+                    .Distinct()
+                    .ToList();
+                var baselineTariffSplit = baselineTariffIds.Count > 0
+                    ? await _db.MsapTariffRates.AsNoTracking()
+                        .Where(r => baselineTariffIds.Contains(r.TariffRateId))
+                        .ToDictionaryAsync(r => r.TariffRateId, r => r.SplitAcrossScheduleTickets, ct)
+                    : new Dictionary<int, bool>();
+
                 foreach (var row in selectedRows)
                 {
                     if (row.RateKind == RateTableKind.BAF)
@@ -404,6 +426,7 @@ namespace IBS.Services.MSAP
                                 TerminalId = row.TerminalId,
                                 ServiceId = row.ServiceId,
                                 AsOfDate = request.EffectiveDate,
+                                WaiveMinimumHours = row.BaselineRateId.HasValue && baselineBafWaive.GetValueOrDefault(row.BaselineRateId.Value),
                                 CreatedBy = actorName,
                                 CreatedDate = now
                             };
@@ -452,6 +475,7 @@ namespace IBS.Services.MSAP
                                 ServiceId = row.ServiceId,
                                 VesselType = normVesselType,
                                 AsOfDate = request.EffectiveDate,
+                                SplitAcrossScheduleTickets = row.BaselineRateId.HasValue && baselineTariffSplit.GetValueOrDefault(row.BaselineRateId.Value),
                                 CreatedBy = actorName,
                                 CreatedDate = now
                             };

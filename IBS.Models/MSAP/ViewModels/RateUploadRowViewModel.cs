@@ -39,6 +39,8 @@ namespace IBS.Models.MSAP.ViewModels
         [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
         public decimal? FuelFactorLiters { get; set; }
         public decimal? StoredFuelFactorLiters { get; set; }
+        public bool SplitAcrossScheduleTickets { get; set; }
+        public bool WaiveMinimumHours { get; set; }
         public int? SourceScheduleId { get; set; }
         public int? SourceServiceEntryId { get; set; }
         public int? SourceRevision { get; set; }

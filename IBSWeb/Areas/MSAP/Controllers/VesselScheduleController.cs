@@ -868,7 +868,9 @@ namespace IBSWeb.Areas.MSAP.Controllers
             {
                 exists = rate != null || bafRate != null,
                 tariffRate = rate?.Dispatch,
-                bafRate = bafRate?.Amount
+                bafRate = bafRate?.Amount,
+                splitAcrossScheduleTickets = rate?.SplitAcrossScheduleTickets ?? false,
+                waiveBafMinimumHours = bafRate?.WaiveMinimumHours ?? false
             });
         }
 

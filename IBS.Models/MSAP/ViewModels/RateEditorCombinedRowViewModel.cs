@@ -31,6 +31,7 @@ namespace IBS.Models.MSAP.ViewModels
         [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
         public decimal? TariffFuelFactorLiters { get; set; }
         public decimal? TariffStoredFuelFactorLiters { get; set; }
+        public bool TariffSplitAcrossScheduleTickets { get; set; }
 
         public DateOnly BafEffectiveDate { get; set; }
         [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
@@ -44,6 +45,7 @@ namespace IBS.Models.MSAP.ViewModels
         [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
         public decimal? BafFuelFactorLiters { get; set; }
         public decimal? BafStoredFuelFactorLiters { get; set; }
+        public bool BafWaiveMinimumHours { get; set; }
 
         public int? SourceScheduleId { get; set; }
         public int? SourceServiceEntryId { get; set; }

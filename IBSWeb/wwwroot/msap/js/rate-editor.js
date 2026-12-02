@@ -178,6 +178,15 @@
             addCell(tr, formatVesselType(row.vesselType));
         }
         addCell(tr, row.baselineDate ? `${row.baselineDate} / ${row.storedAmountText ?? ''}` : 'No previous rate');
+        if (row.splitAcrossScheduleTickets || row.waiveMinimumHours) {
+            const tip = document.createElement('small');
+            tip.className = 'ui-caption ui-muted';
+            tip.style.display = 'block';
+            tip.textContent = row.splitAcrossScheduleTickets
+                ? 'Heads-up: per-call package split'
+                : 'Heads-up: exact BAF hrs (no 1-hr min)';
+            tr.lastElementChild.append(tip);
+        }
 
         ['effectiveDate', 'amount'].forEach((key, column) => {
             const input = document.createElement('input');
@@ -378,6 +387,13 @@
             ? `Prev: ${row.tariffBaselineDate} / ${row.tariffStoredAmountText ?? ''}`
             : 'No previous Basic rate';
         tariffCell.append(tariffGroup, tMeta);
+        if (row.tariffSplitAcrossScheduleTickets) {
+            const tTip = document.createElement('small');
+            tTip.className = 'ui-caption ui-muted';
+            tTip.style.display = 'block';
+            tTip.textContent = 'Heads-up: per-call package split';
+            tariffCell.append(tTip);
+        }
 
         // BAF cell
         const bafCell = addCell(tr, '');
@@ -427,6 +443,13 @@
             ? `Prev: ${row.bafBaselineDate} / ${row.bafStoredAmountText ?? ''}`
             : 'No previous BAF rate';
         bafCell.append(bafGroup, bMeta);
+        if (row.bafWaiveMinimumHours) {
+            const bTip = document.createElement('small');
+            bTip.className = 'ui-caption ui-muted';
+            bTip.style.display = 'block';
+            bTip.textContent = 'Heads-up: exact BAF hrs (no 1-hr min)';
+            bafCell.append(bTip);
+        }
 
         // Status cell
         const actionCell = addCell(tr, '');

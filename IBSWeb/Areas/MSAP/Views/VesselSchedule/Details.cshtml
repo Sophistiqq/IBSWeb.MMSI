@@ -37,7 +37,8 @@
           data-adopt-url="@(ViewBag.CanAdoptTableRate == true ? Url.Action("AdoptTableRate") : "")"
           data-rate-url="@(canViewRates ? Url.Action("GetTariffRate") : "")" data-customer-id="@Model.CustomerId"
           data-terminal-id="@Model.TerminalId" data-planned-start="@Model.PlannedStart.ToString("yyyy-MM-ddTHH:mm")"
-          data-vessel-type="@(Model.Vessel?.VesselType ?? Model.VesselType)">
+          data-vessel-type="@(Model.Vessel?.VesselType ?? Model.VesselType)"
+          data-active-service-count="@Model.ServiceEntries.Count(e => !e.CancelledAt.HasValue && !MsapConstants.IsWateringService(e.Service?.ServiceNumber))">
         <header class="schedule-header-stack ui-page-header">
             <nav aria-label="Breadcrumb">
                 <ol class="ui-breadcrumb">
@@ -172,6 +173,7 @@
                         </a>
                     }
                 </div>
+                <p id="scheduleSpecialConditionNotice" class="ui-notice" role="status" hidden></p>
                 @if (tugs.Count == 0)
                 {
                     <p class="ui-panel ui-body">No tugboats assigned. Complete the booking before approval.</p>
@@ -207,7 +209,8 @@
                                             <tr class="@(isRevisedEntry ? "ui-attention" : "")"
                                                 data-review-service="@(isWatering ? null : entry.ServiceId.ToString())"
                                                 data-entry-id="@entry.VesselScheduleServiceEntryId"
-                                                data-watering="@isWatering.ToString().ToLowerInvariant()">
+                                                data-watering="@isWatering.ToString().ToLowerInvariant()"
+                                                data-cancelled="@entry.CancelledAt.HasValue.ToString().ToLowerInvariant()">
                                                 <td>@(entry.Service?.ServiceName ?? $"Service #{entry.ServiceId}")@if (isRevisedEntry) { <small class="ui-caption">Revised / added</small> }@if (entry.CancelledAt.HasValue) { <small class="ui-caption ui-muted">Cancelled · @entry.CancellationReason</small> }</td>
                                                 @if (isWatering)
                                                 {
