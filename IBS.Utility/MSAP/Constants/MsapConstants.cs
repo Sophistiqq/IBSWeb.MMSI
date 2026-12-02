@@ -102,6 +102,55 @@ namespace IBS.Utility.MSAP.Constants
         public const string BilledToLocal = "LOCAL";
         public const string BilledToForeign = "FOREIGN";
 
+        public static string? NormalizeTariffVesselType(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            return value.Trim().ToUpperInvariant() switch
+            {
+                "L" or "LOCAL" => BilledToLocal,
+                "F" or "FOREIGN" => BilledToForeign,
+                _ => null
+            };
+        }
+
+        public static bool TryNormalizeTariffVesselType(string? value, out string? normalized)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                normalized = null;
+                return true;
+            }
+
+            switch (value.Trim().ToUpperInvariant())
+            {
+                case "L":
+                case "LOCAL":
+                    normalized = BilledToLocal;
+                    return true;
+                case "F":
+                case "FOREIGN":
+                    normalized = BilledToForeign;
+                    return true;
+                default:
+                    normalized = null;
+                    return false;
+            }
+        }
+
+        public static string FormatTariffVesselType(string? value)
+        {
+            return NormalizeTariffVesselType(value) switch
+            {
+                BilledToLocal => "Local",
+                BilledToForeign => "Foreign",
+                _ => "All (Generic)"
+            };
+        }
+
         #region MSAP Accounting Accounts
 
         public const string CommissionPayableAccount = "201010200";

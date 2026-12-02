@@ -32,6 +32,10 @@ namespace IBS.Models.MSAP
         [ForeignKey(nameof(ServiceId))]
         public Service Service { get; set; } = null!;
 
+        [MaxLength(20)]
+        [Column(TypeName = "varchar(20)")]
+        public string? VesselType { get; set; }
+
         public decimal Dispatch { get; set; }
 
         public string? ApprovedBy { get; set; }

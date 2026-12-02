@@ -132,7 +132,13 @@ namespace IBS.DataAccess.MSAP.Data
                 rep.HasOne(r => r.Customer).WithMany().HasForeignKey(r => r.CustomerId).OnDelete(DeleteBehavior.Restrict);
                 rep.HasOne(r => r.Principal).WithMany().HasForeignKey(r => r.PrincipalId).OnDelete(DeleteBehavior.Restrict);
             });
-            builder.Entity<TariffRate>().ToTable("mmsi_tariff_rates");
+            builder.Entity<TariffRate>(tariff =>
+            {
+                tariff.ToTable("mmsi_tariff_rates");
+                tariff.HasIndex(rate => new { rate.CustomerId, rate.TerminalId, rate.ServiceId, rate.AsOfDate, rate.VesselType })
+                    .IsUnique()
+                    .AreNullsDistinct(false);
+            });
             builder.Entity<BafRate>().ToTable("mmsi_baf_rates");
             builder.Entity<BafRate>().HasIndex(rate => new { rate.CustomerId, rate.TerminalId, rate.ServiceId, rate.AsOfDate });
             builder.Entity<RateUpload>().ToTable("mmsi_rate_uploads");

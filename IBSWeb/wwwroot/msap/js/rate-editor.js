@@ -12,6 +12,7 @@
     const submitBtn = document.getElementById('rateSubmit');
     const approveBtn = document.getElementById('rateApprove');
     const filters = ['Customer', 'Port', 'Terminal', 'Service'].map(name => document.getElementById('rate' + name));
+    const vesselTypeFilter = document.getElementById('rateVesselType');
     const search = document.getElementById('rateSearch');
     const changedOnly = document.getElementById('rateChangedOnly');
     const pendingOnly = document.getElementById('ratePendingOnly');
@@ -109,9 +110,18 @@
         ? (combinedTariffChanged(row) || combinedBafChanged(row))
         : singleChanged(row);
 
+    const formatVesselType = value => value === 'LOCAL' ? 'Local' : value === 'FOREIGN' ? 'Foreign' : 'Generic';
+
     const rowVisible = row => {
         if (!filters.every((filter, index) => !filter.value || row[['customerId', 'portId', 'terminalId', 'serviceId'][index]] === Number(filter.value))) {
             return false;
+        }
+        if (vesselTypeFilter && vesselTypeFilter.value) {
+            if (vesselTypeFilter.value === 'GENERIC') {
+                if (row.vesselType) return false;
+            } else if (row.vesselType !== vesselTypeFilter.value) {
+                return false;
+            }
         }
         if (changedOnly.checked && !rowChanged(row)) {
             return false;
@@ -121,7 +131,7 @@
         }
         const query = search.value.trim().toLowerCase();
         if (!query) return true;
-        return `${row.customerCode} ${row.customerName} ${row.portName} ${row.terminalName} ${row.serviceName}`.toLowerCase().includes(query);
+        return `${row.customerCode} ${row.customerName} ${row.portName} ${row.terminalName} ${row.serviceName} ${formatVesselType(row.vesselType)}`.toLowerCase().includes(query);
     };
 
     function addCell(tr, text) {
@@ -136,6 +146,9 @@
         addCell(tr, `${row.customerCode} · ${row.customerName}`);
         addCell(tr, `${row.portName} / ${row.terminalName}`);
         addCell(tr, row.serviceName);
+        if (model.kind === 1) {
+            addCell(tr, formatVesselType(row.vesselType));
+        }
         addCell(tr, row.baselineDate ? `${row.baselineDate} / ${row.storedAmountText ?? ''}` : 'No previous rate');
 
         ['effectiveDate', 'amount'].forEach((key, column) => {
@@ -262,6 +275,7 @@
             note.textContent = row.contextNote;
             serviceCell.append(note);
         }
+        addCell(tr, formatVesselType(row.vesselType));
 
         // Basic (Tariff) cell
         const tariffCell = addCell(tr, '');
@@ -423,7 +437,7 @@
         if (pageRows.length === 0) {
             const emptyTr = document.createElement('tr');
             const td = document.createElement('td');
-            td.colSpan = isCombined ? 6 : 7;
+            td.colSpan = isCombined ? 7 : (model.kind === 1 ? 8 : 7);
             td.className = 'ui-caption ui-muted';
             td.textContent = 'No matching rate rows. Adjust filters or use "+ Add rate for selected combination".';
             emptyTr.append(td);
@@ -453,6 +467,7 @@
 
     const resetAndRender = () => { currentPage = 1; renderPage(); };
     $(filters).on('change', resetAndRender);
+    if (vesselTypeFilter) $(vesselTypeFilter).on('change', resetAndRender);
     [search, changedOnly, pendingOnly].filter(Boolean).forEach(control => control.addEventListener('input', resetAndRender));
 
     $(filters[1]).on('change', () => {
@@ -491,13 +506,19 @@
         filters[3].value = String(model.selectedServiceId);
         window.refreshModernSelect?.($(filters[3]));
     }
+    if (vesselTypeFilter && model.selectedVesselType) {
+        vesselTypeFilter.value = model.selectedVesselType;
+        window.refreshModernSelect?.($(vesselTypeFilter));
+    }
 
     // Seed single-mode row when navigated from a legacy link with all 4 IDs
     if (!isCombined && canEdit && model.selectedCustomerId && model.selectedPortId && model.selectedTerminalId && model.selectedServiceId) {
+        const seedVesselType = model.kind === 1 ? (model.selectedVesselType || null) : null;
         const existingRow = rows.find(r => r.customerId === Number(model.selectedCustomerId)
             && r.portId === Number(model.selectedPortId)
             && r.terminalId === Number(model.selectedTerminalId)
-            && r.serviceId === Number(model.selectedServiceId));
+            && r.serviceId === Number(model.selectedServiceId)
+            && (model.kind !== 1 || (r.vesselType || null) === seedVesselType));
         if (!existingRow) {
             const customer = model.customers.find(item => item.id === Number(model.selectedCustomerId));
             const port = model.ports.find(item => item.id === Number(model.selectedPortId));
@@ -510,6 +531,7 @@
                     portId: port.id, portName: port.name,
                     terminalId: terminal.id, terminalName: terminal.name,
                     serviceId: service.id, serviceName: service.name,
+                    vesselType: seedVesselType,
                     effectiveDate: model.asOfDate, amount: initialAmt,
                     originalAmount: '', originalDate: model.asOfDate
                 });
@@ -534,11 +556,17 @@
             showError('The selected terminal must belong to the port.');
             return;
         }
+        const selectedVesselType = vesselTypeFilter && (vesselTypeFilter.value === 'LOCAL' || vesselTypeFilter.value === 'FOREIGN')
+            ? vesselTypeFilter.value
+            : null;
 
         if (isCombined) {
-            const existing = rows.find(r => r.customerId === customer.id && r.terminalId === terminal.id && r.serviceId === service.id);
+            const existing = rows.find(r => r.customerId === customer.id
+                && r.terminalId === terminal.id
+                && r.serviceId === service.id
+                && (r.vesselType || null) === selectedVesselType);
             if (existing) {
-                showError('This customer, terminal and service already exists in the table. Edit it directly.');
+                showError('This customer, terminal, service and vessel type already exists in the table. Edit it directly.');
                 renderPage();
                 existing.tAmtInput?.focus();
                 return;
@@ -548,6 +576,7 @@
                 portId: port.id, portName: port.name,
                 terminalId: terminal.id, terminalName: terminal.name,
                 serviceId: service.id, serviceName: service.name,
+                vesselType: selectedVesselType,
                 tariffEffectiveDate: model.asOfDate, tariffAmount: '',
                 bafEffectiveDate: bafCycleStart(model.asOfDate), bafAmount: '',
                 isPendingTariff: true, isPendingBaf: true, isAdded: true
@@ -564,6 +593,7 @@
                 portId: port.id, portName: port.name,
                 terminalId: terminal.id, terminalName: terminal.name,
                 serviceId: service.id, serviceName: service.name,
+                vesselType: model.kind === 1 ? selectedVesselType : null,
                 effectiveDate: model.asOfDate, amount: '', originalAmount: '', originalDate: model.asOfDate
             };
             rows.unshift(row);
@@ -587,14 +617,15 @@
             }
             const keys = new Set();
             for (const row of selected) {
-                const key = [row.customerId, row.terminalId, row.serviceId, row.effectiveDate].join('|');
+                const key = [row.customerId, row.terminalId, row.serviceId, row.effectiveDate, model.kind === 1 ? (row.vesselType || '') : ''].join('|');
                 if (keys.has(key)) {
-                    return { error: 'Duplicate customer, terminal, service and effective date. Each combination/date must occur once.' };
+                    return { error: 'Duplicate customer, terminal, service, vessel type and effective date. Each combination/date must occur once.' };
                 }
                 keys.add(key);
             }
             const mapped = selected.map(row => ({
                 customerId: row.customerId, portId: row.portId, terminalId: row.terminalId, serviceId: row.serviceId,
+                vesselType: model.kind === 1 ? (row.vesselType ?? null) : null,
                 effectiveDate: row.effectiveDate, amount: normalizeAmount(row.amount),
                 sourceScheduleId: row.sourceScheduleId ?? model.scheduleId ?? null,
                 sourceServiceEntryId: row.sourceServiceEntryId ?? null,
@@ -614,7 +645,7 @@
         const tariffRows = [];
         const bafRows = [];
         const tKeys = new Set();
-        const bKeys = new Set();
+        const bSeen = new Map();
 
         for (const row of rows) {
             if (combinedTariffChanged(row)) {
@@ -622,11 +653,12 @@
                 if (!validDate(row.tariffEffectiveDate) || scaled(amt) === null || (model.scheduleId && Number(amt) <= 0)) {
                     return { error: `Check Basic date/amount for ${row.customerName} · ${row.serviceName}.` };
                 }
-                const key = [row.customerId, row.terminalId, row.serviceId, row.tariffEffectiveDate].join('|');
-                if (tKeys.has(key)) return { error: 'Duplicate Basic customer, terminal, service and effective date.' };
+                const key = [row.customerId, row.terminalId, row.serviceId, row.tariffEffectiveDate, row.vesselType || ''].join('|');
+                if (tKeys.has(key)) return { error: 'Duplicate Basic customer, terminal, service, vessel type and effective date.' };
                 tKeys.add(key);
                 tariffRows.push({
                     customerId: row.customerId, portId: row.portId, terminalId: row.terminalId, serviceId: row.serviceId,
+                    vesselType: row.vesselType ?? null,
                     effectiveDate: row.tariffEffectiveDate, amount: amt,
                     sourceScheduleId: row.sourceScheduleId ?? model.scheduleId ?? null,
                     sourceServiceEntryId: row.sourceServiceEntryId ?? null,
@@ -639,15 +671,22 @@
                     return { error: `Check BAF Tuesday date/amount for ${row.customerName} · ${row.serviceName}.` };
                 }
                 const key = [row.customerId, row.terminalId, row.serviceId, row.bafEffectiveDate].join('|');
-                if (bKeys.has(key)) return { error: 'Duplicate BAF customer, terminal, service and effective date.' };
-                bKeys.add(key);
-                bafRows.push({
+                const existingBaf = bSeen.get(key);
+                if (existingBaf) {
+                    if (scaled(existingBaf.amount) !== scaled(amt)) {
+                        return { error: `Conflicting BAF amounts entered for ${row.customerName} · ${row.serviceName} on ${row.bafEffectiveDate}.` };
+                    }
+                    continue;
+                }
+                const bafItem = {
                     customerId: row.customerId, portId: row.portId, terminalId: row.terminalId, serviceId: row.serviceId,
                     effectiveDate: row.bafEffectiveDate, amount: amt,
                     sourceScheduleId: row.sourceScheduleId ?? model.scheduleId ?? null,
                     sourceServiceEntryId: row.sourceServiceEntryId ?? null,
                     sourceRevision: row.sourceRevision ?? null
-                });
+                };
+                bSeen.set(key, bafItem);
+                bafRows.push(bafItem);
             }
         }
 
@@ -704,7 +743,7 @@
 
                 const rowsHtml = preview.items.map(item => `
                     <tr>
-                        <td><strong>${escape(item.customerName)}</strong><br><small>${escape(item.serviceName)} · ${escape(item.kindLabel)}</small></td>
+                        <td><strong>${escape(item.customerName)}</strong><br><small>${escape(item.serviceName)} · ${escape(item.kindLabel)}${item.kind === 1 ? ' · ' + escape(formatVesselType(item.vesselType)) : ''}</small></td>
                         <td>${escape(item.effectiveDate)}</td>
                         <td>${escape(formatMoney(item.storedAmount))}</td>
                         <td><strong>${escape(formatMoney(item.amount))}</strong><br><small>${escape(item.change)}</small></td>

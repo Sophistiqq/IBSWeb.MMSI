@@ -1,5 +1,6 @@
 using IBS.Models.MSAP.Enums;
 using IBS.Models.MSAP.ViewModels;
+using IBS.Utility.MSAP.Constants;
 using OfficeOpenXml;
 using OfficeOpenXml.Style;
 
@@ -29,6 +30,10 @@ namespace IBS.Services.MSAP
             {
                 headers = [.. headers, "CreatedBy", "CreatedAt", "UpdatedBy", "ApprovalStatus"];
             }
+            if (kind == RateTableKind.Tariff)
+            {
+                headers = [.. headers, "VesselType"];
+            }
             for (int column = 0; column < headers.Length; column++)
             {
                 sheet.Cells[1, column + 1].Value = headers[column];
@@ -53,6 +58,14 @@ namespace IBS.Services.MSAP
                     sheet.Cells[row, 12].Value = rate.CreatedAt;
                     sheet.Cells[row, 13].Value = rate.UpdatedBy;
                     sheet.Cells[row, 14].Value = rate.ApprovalStatus;
+                    if (kind == RateTableKind.Tariff)
+                    {
+                        sheet.Cells[row, 15].Value = FormatWorkbookVesselType(rate.VesselType);
+                    }
+                }
+                else if (kind == RateTableKind.Tariff)
+                {
+                    sheet.Cells[row, 11].Value = FormatWorkbookVesselType(rate.VesselType);
                 }
             }
             sheet.Cells[1, 1, 1, headers.Length].Style.Font.Bold = true;
@@ -129,10 +142,23 @@ namespace IBS.Services.MSAP
                 amountValidation.ShowErrorMessage = true;
                 amountValidation.ErrorTitle = "Invalid amount";
                 amountValidation.Error = "Enter a nonnegative amount (up to 2 decimal places).";
+
+                if (kind == RateTableKind.Tariff)
+                {
+                    var vesselTypeValidation = sheet.DataValidations.AddListValidation($"K2:K{maxInputRow}");
+                    vesselTypeValidation.Formula.Values.Add("Local");
+                    vesselTypeValidation.Formula.Values.Add("Foreign");
+                    vesselTypeValidation.AllowBlank = true;
+                    vesselTypeValidation.ShowErrorMessage = true;
+                    vesselTypeValidation.ErrorTitle = "Invalid VesselType";
+                    vesselTypeValidation.Error = "Select Local, Foreign, or leave blank for all vessel types.";
+                }
             }
 
             ExcelWorksheet notes = package.Workbook.Worksheets.Add("Read me");
-            notes.Cells[1, 1].Value = $"MMSI {kind} rates. Edit EffectiveDate (yyyy-mm-dd) and {kind}Amount (max 2 decimal places), or add new rows using the Customer, Port, Terminal, and Service dropdowns.";
+            notes.Cells[1, 1].Value = kind == RateTableKind.Tariff
+                ? $"MMSI {kind} rates. Edit EffectiveDate (yyyy-mm-dd), {kind}Amount (max 2 decimal places), and optional VesselType (Local, Foreign, or blank for generic), or add new rows using the dropdowns."
+                : $"MMSI {kind} rates. Edit EffectiveDate (yyyy-mm-dd) and {kind}Amount (max 2 decimal places), or add new rows using the Customer, Port, Terminal, and Service dropdowns.";
             notes.Cells[2, 1].Value = "When adding rows with the dropdowns, you may leave the Code columns blank. Zero is explicit (blank is not zero). For BAF, EffectiveDate must fall on a Tuesday.";
             notes.Cells[3, 1].Value = "Upload the saved .xlsx in Rate Updates -> Stage audited Excel workbook. Live rates remain unchanged until compared and approved.";
             notes.Column(1).Width = 110;
@@ -187,6 +213,7 @@ namespace IBS.Services.MSAP
             headers.TryGetValue("Terminal", out var termNameCol);
             headers.TryGetValue("ServiceCode", out var svcCodeCol);
             headers.TryGetValue("Service", out var svcNameCol);
+            headers.TryGetValue("VesselType", out var vesselTypeCol);
 
             if ((custCodeCol == 0 && custNameCol == 0)
                 || (portCodeCol == 0 && portNameCol == 0)
@@ -208,6 +235,7 @@ namespace IBS.Services.MSAP
                 var termName = termNameCol > 0 ? sheet.Cells[r, termNameCol].Text.Trim() : "";
                 var svcCode = svcCodeCol > 0 ? sheet.Cells[r, svcCodeCol].Text.Trim() : "";
                 var svcName = svcNameCol > 0 ? sheet.Cells[r, svcNameCol].Text.Trim() : "";
+                var rawVesselType = vesselTypeCol > 0 ? sheet.Cells[r, vesselTypeCol].Text.Trim() : "";
                 var rawDate = sheet.Cells[r, dateCol].Value;
                 var rawAmount = sheet.Cells[r, amountCol].Value;
 
@@ -234,6 +262,20 @@ namespace IBS.Services.MSAP
                     errors.Add($"Excel row {r}: enter a nonnegative amount with at most 2 decimal places.");
                     continue;
                 }
+                string? normalizedVesselType = null;
+                if (!string.IsNullOrEmpty(rawVesselType))
+                {
+                    if (kind == RateTableKind.BAF)
+                    {
+                        errors.Add($"Excel row {r}: BAF rates do not support VesselType.");
+                        continue;
+                    }
+                    if (!MsapConstants.TryNormalizeTariffVesselType(rawVesselType, out normalizedVesselType))
+                    {
+                        errors.Add($"Excel row {r}: VesselType must be Local (L), Foreign (F), or blank.");
+                        continue;
+                    }
+                }
 
                 rows.Add(new RateUploadRowViewModel
                 {
@@ -246,6 +288,7 @@ namespace IBS.Services.MSAP
                     TerminalName = termName,
                     ServiceCode = svcCode,
                     ServiceName = svcName,
+                    VesselType = normalizedVesselType,
                     EffectiveDate = effectiveDate,
                     Amount = amount,
                     Selected = true
@@ -253,6 +296,16 @@ namespace IBS.Services.MSAP
             }
 
             return (rows, errors);
+        }
+
+        private static string FormatWorkbookVesselType(string? vesselType)
+        {
+            return MsapConstants.NormalizeTariffVesselType(vesselType) switch
+            {
+                MsapConstants.BilledToLocal => "Local",
+                MsapConstants.BilledToForeign => "Foreign",
+                _ => string.Empty
+            };
         }
 
         private static bool TryParseDate(object? raw, string text, out DateOnly date)

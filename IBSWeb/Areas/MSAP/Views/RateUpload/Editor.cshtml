@@ -76,6 +76,10 @@
                 <div class="ui-field"><label class="ui-label" for="ratePort">Port</label><select id="ratePort" class="js-modern-select"><option value="">All ports</option>@foreach (var item in Model.Ports) { <option value="@item.Id" selected="@(item.Id == Model.SelectedPortId)">@item.Name</option> }</select></div>
                 <div class="ui-field"><label class="ui-label" for="rateTerminal">Terminal</label><select id="rateTerminal" class="js-modern-select"><option value="">All terminals</option>@foreach (var item in Model.Terminals) { <option value="@item.Id" data-port="@item.PortId" selected="@(item.Id == Model.SelectedTerminalId)">@item.Name</option> }</select></div>
                 <div class="ui-field"><label class="ui-label" for="rateService">Service</label><select id="rateService" class="js-modern-select"><option value="">All services</option>@foreach (var item in Model.Services) { <option value="@item.Id" selected="@(item.Id == Model.SelectedServiceId)">@item.Name</option> }</select></div>
+                @if (isCombined || Model.Kind == RateTableKind.Tariff)
+                {
+                    <div class="ui-field"><label class="ui-label" for="rateVesselType">Vessel type</label><select id="rateVesselType" class="js-modern-select"><option value="">All vessel types (adds Generic)</option><option value="LOCAL" selected="@(Model.SelectedVesselType == MsapConstants.BilledToLocal)">Local (L)</option><option value="FOREIGN" selected="@(Model.SelectedVesselType == MsapConstants.BilledToForeign)">Foreign (F)</option><option value="GENERIC">Generic (All)</option></select></div>
+                }
                 <div class="ui-field"><label class="ui-label" for="rateSearch">Search</label><input id="rateSearch" type="search" class="modern-input" placeholder="Customer / location / service" /></div>
             </div>
             <div class="rate-upload-heading">
@@ -114,6 +118,7 @@
                                 <th scope="col">Customer</th>
                                 <th scope="col">Port / terminal</th>
                                 <th scope="col">Service</th>
+                                <th scope="col">Vessel type</th>
                                 <th scope="col">Basic (Tariff ₱)</th>
                                 <th scope="col">BAF (Tuesday ₱)</th>
                                 <th scope="col">Status</th>
@@ -127,6 +132,10 @@
                                 <th scope="col">Customer</th>
                                 <th scope="col">Port / terminal</th>
                                 <th scope="col">Service</th>
+                                @if (Model.Kind == RateTableKind.Tariff)
+                                {
+                                    <th scope="col">Vessel type</th>
+                                }
                                 <th scope="col">Previous date / amount</th>
                                 <th scope="col">Effective date</th>
                                 <th scope="col">@Model.Kind amount</th>

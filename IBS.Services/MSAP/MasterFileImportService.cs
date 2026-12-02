@@ -151,7 +151,8 @@ namespace IBS.Services.MSAP
                     Sources = sources.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, pair.Value.File, pair.Value.Rows })
                 }))));
                 var seenCodes = new HashSet<string>();
-                var stagedRates = new List<(MasterFileImportCsv.Row Row, Customer Customer, Port Port, Terminal Terminal, Service Service, DateOnly Date, decimal Tariff, decimal Baf)>();
+                var seenBafAmounts = new Dictionary<(int CustomerId, int TerminalId, int ServiceId, DateOnly Date), decimal>();
+                var stagedRates = new List<(MasterFileImportCsv.Row Row, Customer Customer, Port Port, Terminal Terminal, Service Service, DateOnly Date, decimal Tariff, decimal Baf, string? VesselType)>();
                 foreach (string kind in MasterFileImportColumns.Kinds)
                 {
                     if (!sources.TryGetValue(kind, out var source))
@@ -188,28 +189,41 @@ namespace IBS.Services.MSAP
                                     {
                                         throw new InvalidDataException("VESSEL-specific rates require a supported rate key; do not import them as general rates.");
                                     }
+                                    if (!MsapConstants.TryNormalizeTariffVesselType(row.Text("TYPE"), out var tariffVesselType))
+                                    {
+                                        throw new InvalidDataException("Tariff TYPE must be L/LOCAL, F/FOREIGN, or blank.");
+                                    }
                                     decimal tariff = ReadAmount(row, "DISPATCH");
                                     decimal baf = ReadAmount(row, "BAF");
-                                    foreach (decimal amount in new[] { tariff, baf })
+                                    var tariffValidationErrors = RateUploadService.ValidateRows([new RateUploadRowViewModel
                                     {
-                                        var errors = RateUploadService.ValidateRows([new RateUploadRowViewModel
-                                        {
-                                            CustomerId = 1, PortId = 1, TerminalId = 1, ServiceId = 1, EffectiveDate = effectiveDate, Amount = amount
-                                        }]);
-                                        if (errors.Count > 0)
-                                        {
-                                            throw new InvalidDataException(string.Join(" ", errors));
-                                        }
+                                        CustomerId = 1, PortId = 1, TerminalId = 1, ServiceId = 1, EffectiveDate = effectiveDate, Amount = tariff, VesselType = tariffVesselType
+                                    }], RateTableKind.Tariff);
+                                    var bafValidationErrors = RateUploadService.ValidateRows([new RateUploadRowViewModel
+                                    {
+                                        CustomerId = 1, PortId = 1, TerminalId = 1, ServiceId = 1, EffectiveDate = effectiveDate, Amount = baf
+                                    }], RateTableKind.BAF);
+                                    var errors = tariffValidationErrors.Concat(bafValidationErrors).ToList();
+                                    if (errors.Count > 0)
+                                    {
+                                        throw new InvalidDataException(string.Join(" ", errors));
                                     }
-                                    item.Code = $"{customerCode}/{row.Text("TERMINAL")}/{serviceCode}/{effectiveDate:yyyy-MM-dd}";
+                                    var bafKey = (rateCustomer.CustomerId, rateTerminal.TerminalId, rateService.ServiceId, effectiveDate);
+                                    if (seenBafAmounts.TryGetValue(bafKey, out var existingBaf) && existingBaf != baf)
+                                    {
+                                        throw new InvalidDataException("Conflicting BAF amounts for the same customer, terminal, service and date across vessel types.");
+                                    }
+                                    seenBafAmounts[bafKey] = baf;
+                                    var vesselTypeLabel = tariffVesselType ?? "ALL";
+                                    item.Code = $"{customerCode}/{row.Text("TERMINAL")}/{serviceCode}/{effectiveDate:yyyy-MM-dd}/{vesselTypeLabel}";
                                     if (!seenCodes.Add("tariff|" + item.Code))
                                     {
-                                        throw new InvalidDataException("Duplicate dated rate key. Resolve any vessel-type differences before staging.");
+                                        throw new InvalidDataException("Duplicate dated rate key for this customer, terminal, service, date and vessel type.");
                                     }
                                     item.Name = rateCustomer.CustomerName + " / " + rateService.ServiceName;
                                     item.Action = "Stage rates";
-                                    item.Changes = $"Tariff {tariff:N4}; final BAF {baf:N4}. Two independent drafts; live rates remain unchanged until approval.";
-                                    stagedRates.Add((row, rateCustomer, ratePort, rateTerminal, rateService, effectiveDate, tariff, baf));
+                                    item.Changes = $"Tariff {tariff:N4} ({MsapConstants.FormatTariffVesselType(tariffVesselType)}); final BAF {baf:N4}. Two independent drafts; live rates remain unchanged until approval.";
+                                    stagedRates.Add((row, rateCustomer, ratePort, rateTerminal, rateService, effectiveDate, tariff, baf, tariffVesselType));
                                     break;
                                 case "bankacct":
                                     item.Code = row.Required("CODE");
@@ -386,17 +400,27 @@ namespace IBS.Services.MSAP
                 await db.SaveChangesAsync(ct);
                 if (stagedRates.Count > 0)
                 {
-                    foreach (var kind in new[] { RateTableKind.Tariff, RateTableKind.BAF })
+                    var tariffStageRows = stagedRates.Select((entry, index) => new RateUploadRowViewModel
                     {
-                        var draft = new RateEditorViewModel
+                        RowNumber = index + 1, CustomerId = entry.Customer.CustomerId, PortId = entry.Port.PortId,
+                        TerminalId = entry.Terminal.TerminalId, ServiceId = entry.Service.ServiceId,
+                        VesselType = entry.VesselType, EffectiveDate = entry.Date, Amount = entry.Tariff
+                    }).ToList();
+                    var bafStageRows = stagedRates
+                        .GroupBy(entry => (entry.Customer.CustomerId, entry.Terminal.TerminalId, entry.Service.ServiceId, entry.Date))
+                        .Select((group, index) =>
                         {
-                            Kind = kind, Rows = stagedRates.Select((entry, index) => new RateUploadRowViewModel
+                            var first = group.First();
+                            return new RateUploadRowViewModel
                             {
-                                RowNumber = index + 1, CustomerId = entry.Customer.CustomerId, PortId = entry.Port.PortId,
-                                TerminalId = entry.Terminal.TerminalId, ServiceId = entry.Service.ServiceId,
-                                EffectiveDate = entry.Date, Amount = kind == RateTableKind.Tariff ? entry.Tariff : entry.Baf
-                            }).ToList()
-                        };
+                                RowNumber = index + 1, CustomerId = first.Customer.CustomerId, PortId = first.Port.PortId,
+                                TerminalId = first.Terminal.TerminalId, ServiceId = first.Service.ServiceId,
+                                EffectiveDate = first.Date, Amount = first.Baf
+                            };
+                        }).ToList();
+                    foreach (var (kind, stageRows) in new[] { (RateTableKind.Tariff, tariffStageRows), (RateTableKind.BAF, bafStageRows) })
+                    {
+                        var draft = new RateEditorViewModel { Kind = kind, Rows = stageRows };
                         var saved = await rates.SaveDraftAsync(draft, userId, ct);
                         if (!saved.IsSuccess)
                         {

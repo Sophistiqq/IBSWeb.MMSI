@@ -14,16 +14,82 @@ namespace IBS.Services.MSAP
 {
     public partial class RateUploadService
     {
+        private async Task<string?> ResolveScheduleVesselTypeAsync(VesselSchedule schedule, CancellationToken ct)
+        {
+            var raw = schedule.Vessel?.VesselType ?? schedule.VesselType;
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                return MsapConstants.NormalizeTariffVesselType(raw);
+            }
+            if (schedule.VesselId > 0 && _db != null)
+            {
+                var dbVesselType = await _db.MsapVessels.AsNoTracking()
+                    .Where(v => v.VesselId == schedule.VesselId)
+                    .Select(v => v.VesselType)
+                    .FirstOrDefaultAsync(ct);
+                return MsapConstants.NormalizeTariffVesselType(dbVesselType);
+            }
+            return null;
+        }
+
+        private async Task<Dictionary<int, string>> ResolveServiceNumbersAsync(VesselSchedule schedule, CancellationToken ct)
+        {
+            var map = new Dictionary<int, string>();
+            var missingIds = new List<int>();
+            foreach (var entry in schedule.ServiceEntries.Where(e => !e.CancelledAt.HasValue))
+            {
+                if (entry.Service != null)
+                {
+                    map[entry.ServiceId] = entry.Service.ServiceNumber;
+                }
+                else
+                {
+                    missingIds.Add(entry.ServiceId);
+                }
+            }
+            missingIds = missingIds.Distinct().Where(id => !map.ContainsKey(id)).ToList();
+            if (missingIds.Count > 0)
+            {
+                if (_db != null)
+                {
+                    var loaded = await _db.MsapServices.AsNoTracking()
+                        .Where(s => missingIds.Contains(s.ServiceId))
+                        .Select(s => new { s.ServiceId, s.ServiceNumber })
+                        .ToListAsync(ct);
+                    foreach (var service in loaded)
+                    {
+                        map[service.ServiceId] = service.ServiceNumber;
+                    }
+                }
+                else if (_work != null)
+                {
+                    var loaded = await _work.Service.GetAllAsync(s => missingIds.Contains(s.ServiceId), ct);
+                    foreach (var service in loaded)
+                    {
+                        map[service.ServiceId] = service.ServiceNumber;
+                    }
+                }
+            }
+            return map;
+        }
+
         public async Task<List<ScheduleRateCaptureViewModel>> GetScheduleCapturesAsync(VesselSchedule schedule, CancellationToken ct)
         {
             string source = JsonSerializer.Serialize(new[] { new { SourceScheduleId = schedule.VesselScheduleId, SourceRevision = schedule.Revision } });
             List<RateUpload> published = await _db.MsapRateUploads
                 .FromSqlInterpolated($"SELECT * FROM msap.mmsi_rate_uploads WHERE rows_json @> {source}::jsonb")
                 .AsNoTracking().Where(update => update.Company == MsapConstants.Company_MMSI && update.ApprovedAt != null).ToListAsync(ct);
+            var serviceNumbers = await ResolveServiceNumbersAsync(schedule, ct);
+            var vesselType = await ResolveScheduleVesselTypeAsync(schedule, ct);
             var result = new List<ScheduleRateCaptureViewModel>();
             DateOnly plannedDate = DateOnly.FromDateTime(schedule.PlannedStart);
             foreach (VesselScheduleServiceEntry entry in schedule.ServiceEntries.Where(entry => !entry.CancelledAt.HasValue))
             {
+                if (serviceNumbers.TryGetValue(entry.ServiceId, out var serviceNumber)
+                    && MsapConstants.IsWateringService(serviceNumber))
+                {
+                    continue;
+                }
                 foreach (RateTableKind kind in Enum.GetValues<RateTableKind>())
                 {
                     decimal? amount = kind == RateTableKind.Tariff ? entry.ManualTariffRate : entry.ManualBafRate;
@@ -31,7 +97,7 @@ namespace IBS.Services.MSAP
                     bool eligible;
                     if (kind == RateTableKind.Tariff)
                     {
-                        TariffRate? rate = await _work.TariffTable.GetApplicableRateAsync(schedule.CustomerId.GetValueOrDefault(), schedule.TerminalId, entry.ServiceId, plannedDate, ct);
+                        TariffRate? rate = await _work.TariffTable.GetApplicableRateAsync(schedule.CustomerId.GetValueOrDefault(), schedule.TerminalId, entry.ServiceId, plannedDate, ct, vesselType);
                         tableRate = rate?.Dispatch;
                         eligible = rate == null || rate.Dispatch == amount;
                     }
@@ -98,6 +164,12 @@ namespace IBS.Services.MSAP
             {
                 return ServiceResult<ScheduleRateCaptureViewModel>.Failure("Choose an active service and rate kind.");
             }
+            var serviceNumbers = await ResolveServiceNumbersAsync(schedule, ct);
+            if (serviceNumbers.TryGetValue(entry.ServiceId, out var serviceNumber)
+                && MsapConstants.IsWateringService(serviceNumber))
+            {
+                return ServiceResult<ScheduleRateCaptureViewModel>.Failure("Watering (014) is rated per ton on dispatch tickets and does not use tariff or BAF tables.");
+            }
             if (kind == RateTableKind.BAF && effectiveDate.DayOfWeek != DayOfWeek.Tuesday)
             {
                 return ServiceResult<ScheduleRateCaptureViewModel>.Failure("BAF effective date must be a Tuesday.");
@@ -107,14 +179,15 @@ namespace IBS.Services.MSAP
             {
                 return ServiceResult<ScheduleRateCaptureViewModel>.Failure("Review the service charging basis or BAF method before saving a reusable rate.");
             }
+            var vesselType = kind == RateTableKind.Tariff ? await ResolveScheduleVesselTypeAsync(schedule, ct) : null;
             var row = new RateUploadRowViewModel
             {
                 CustomerId = schedule.CustomerId.GetValueOrDefault(), PortId = schedule.PortId, TerminalId = schedule.TerminalId,
-                ServiceId = entry.ServiceId, EffectiveDate = effectiveDate,
+                ServiceId = entry.ServiceId, EffectiveDate = effectiveDate, VesselType = vesselType,
                 Amount = kind == RateTableKind.Tariff ? entry.ManualTariffRate : entry.ManualBafRate,
                 SourceScheduleId = schedule.VesselScheduleId, SourceServiceEntryId = entryId, SourceRevision = schedule.Revision
             };
-            List<string> errors = ValidateRows([row]);
+            List<string> errors = ValidateRows([row], kind);
             if (errors.Count > 0 || (kind == RateTableKind.Tariff && row.Amount is not > 0))
             {
                 return ServiceResult<ScheduleRateCaptureViewModel>.Failure(errors.FirstOrDefault() ?? "Basic must be greater than zero.");
@@ -134,7 +207,7 @@ namespace IBS.Services.MSAP
             decimal? applicableAmount;
             if (kind == RateTableKind.Tariff)
             {
-                applicableAmount = (await _work.TariffTable.GetApplicableRateAsync(row.CustomerId, row.TerminalId, row.ServiceId, plannedDate, ct))?.Dispatch;
+                applicableAmount = (await _work.TariffTable.GetApplicableRateAsync(row.CustomerId, row.TerminalId, row.ServiceId, plannedDate, ct, vesselType))?.Dispatch;
             }
             else
             {
@@ -256,7 +329,10 @@ namespace IBS.Services.MSAP
                 return model;
             }
 
-            var awaitingTariff = new Dictionary<int, (Guid Id, decimal? Amount)>();
+            var serviceNumbers = await ResolveServiceNumbersAsync(schedule, ct);
+            var vesselType = await ResolveScheduleVesselTypeAsync(schedule, ct);
+
+            var awaitingTariff = new Dictionary<int, (Guid Id, decimal? Amount, bool Exact)>();
             var awaitingBaf = new Dictionary<int, (Guid Id, decimal? Amount)>();
             if (_db != null)
             {
@@ -271,8 +347,23 @@ namespace IBS.Services.MSAP
                     var uploadRows = JsonSerializer.Deserialize<List<RateUploadRowViewModel>>(upload.RowsJson) ?? [];
                     foreach (var row in uploadRows.Where(r => r.Selected && r.CustomerId == schedule.CustomerId.Value && r.TerminalId == schedule.TerminalId))
                     {
-                        var target = upload.RateKind == RateTableKind.Tariff ? awaitingTariff : awaitingBaf;
-                        target.TryAdd(row.ServiceId, (upload.RateUploadId, row.Amount));
+                        if (upload.RateKind == RateTableKind.Tariff)
+                        {
+                            var rowVesselType = MsapConstants.NormalizeTariffVesselType(row.VesselType);
+                            var isExact = vesselType != null && string.Equals(rowVesselType, vesselType, StringComparison.Ordinal);
+                            if (rowVesselType != null && !isExact)
+                            {
+                                continue;
+                            }
+                            if (!awaitingTariff.TryGetValue(row.ServiceId, out var existing) || (isExact && !existing.Exact))
+                            {
+                                awaitingTariff[row.ServiceId] = (upload.RateUploadId, row.Amount, isExact);
+                            }
+                        }
+                        else
+                        {
+                            awaitingBaf.TryAdd(row.ServiceId, (upload.RateUploadId, row.Amount));
+                        }
                     }
                 }
             }
@@ -283,6 +374,11 @@ namespace IBS.Services.MSAP
 
             foreach (var group in schedule.ServiceEntries.Where(e => !e.CancelledAt.HasValue).GroupBy(e => e.ServiceId))
             {
+                if (serviceNumbers.TryGetValue(group.Key, out var serviceNumber)
+                    && MsapConstants.IsWateringService(serviceNumber))
+                {
+                    continue;
+                }
                 var first = group.First();
                 var entryIds = group.Select(e => e.VesselScheduleServiceEntryId).ToList();
                 var tariffCaptures = entryIds
@@ -299,7 +395,7 @@ namespace IBS.Services.MSAP
                 decimal? tariffTableRate = tariffCaptures.FirstOrDefault(c => c.ApplicableTableRate.HasValue)?.ApplicableTableRate;
                 if (tariffCaptures.Count == 0)
                 {
-                    tariffTableRate = (await _work.TariffTable.GetApplicableRateAsync(schedule.CustomerId.Value, schedule.TerminalId, group.Key, plannedDate, ct))?.Dispatch;
+                    tariffTableRate = (await _work.TariffTable.GetApplicableRateAsync(schedule.CustomerId.Value, schedule.TerminalId, group.Key, plannedDate, ct, vesselType))?.Dispatch;
                 }
 
                 decimal? bafTableRate = bafCaptures.FirstOrDefault(c => c.ApplicableTableRate.HasValue)?.ApplicableTableRate;
@@ -503,7 +599,7 @@ namespace IBS.Services.MSAP
 
             if (request.TariffRows.Count > 0)
             {
-                var tariffErrors = ValidateRows(request.TariffRows);
+                var tariffErrors = ValidateRows(request.TariffRows, RateTableKind.Tariff);
                 if (tariffErrors.Count > 0)
                 {
                     return ServiceResult.Failure(string.Join("\n", tariffErrors.Take(20)));
@@ -525,7 +621,7 @@ namespace IBS.Services.MSAP
 
             if (request.BafRows.Count > 0)
             {
-                var bafErrors = ValidateRows(request.BafRows);
+                var bafErrors = ValidateRows(request.BafRows, RateTableKind.BAF);
                 if (bafErrors.Count > 0)
                 {
                     return ServiceResult.Failure(string.Join("\n", bafErrors.Take(20)));
@@ -563,6 +659,7 @@ namespace IBS.Services.MSAP
                         PortName = row.PortName,
                         TerminalName = row.TerminalName,
                         ServiceName = row.ServiceName,
+                        VesselType = row.VesselType,
                         EffectiveDate = row.EffectiveDate,
                         BaselineDate = row.BaselineDate,
                         StoredAmount = row.StoredAmount,
@@ -578,6 +675,7 @@ namespace IBS.Services.MSAP
                 i.CustomerName,
                 i.TerminalName,
                 i.ServiceName,
+                i.VesselType,
                 i.EffectiveDate,
                 i.StoredAmount,
                 i.Amount,

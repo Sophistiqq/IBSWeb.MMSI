@@ -29,6 +29,12 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
+if (args.Contains("--m1-only", StringComparer.Ordinal))
+{
+    await Checks.MSAP.M1VerificationCheck.RunAsync();
+    return;
+}
+
 if (args.Contains("--rebuild-database", StringComparer.Ordinal))
 {
     await Checks.MSAP.RebuildDatabaseCheck.RunAsync();

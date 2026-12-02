@@ -264,7 +264,9 @@ namespace IBS.Services.MSAP
             var termIds = rateCandidates.Select(s => s.TerminalId).Distinct().ToList();
             var svcIds = rateCandidates
                 .SelectMany(s => s.ServiceEntries ?? [])
-                .Where(e => !e.CancelledAt.HasValue && e.ManualTariffRate is not > 0)
+                .Where(e => !e.CancelledAt.HasValue
+                    && e.ManualTariffRate is not > 0
+                    && !MsapConstants.IsWateringService(e.Service?.ServiceNumber))
                 .Select(e => e.ServiceId)
                 .Distinct()
                 .ToList();
@@ -278,7 +280,7 @@ namespace IBS.Services.MSAP
                         && t.PortId == t.Terminal.PortId
                         && t.ApprovedAt != null
                         && t.Dispatch > 0)
-                    .Select(t => new { t.CustomerId, t.TerminalId, t.ServiceId, t.AsOfDate })
+                    .Select(t => new { t.CustomerId, t.TerminalId, t.ServiceId, t.AsOfDate, t.VesselType })
                     .ToListAsync(ct)
                 : [];
 
@@ -309,16 +311,18 @@ namespace IBS.Services.MSAP
                     && schedule.CustomerId is > 0 && activeEntries.Count > 0)
                 {
                     var plannedDate = DateOnly.FromDateTime(schedule.PlannedStart);
+                    var normalizedVesselType = MsapConstants.NormalizeTariffVesselType(schedule.Vessel?.VesselType ?? schedule.VesselType);
                     foreach (var entry in activeEntries)
                     {
-                        if (entry.ManualTariffRate is > 0)
+                        if (entry.ManualTariffRate is > 0 || MsapConstants.IsWateringService(entry.Service?.ServiceNumber))
                         {
                             continue;
                         }
                         var hasTableRate = tariffRows.Any(r => r.CustomerId == schedule.CustomerId.Value
                             && r.TerminalId == schedule.TerminalId
                             && r.ServiceId == entry.ServiceId
-                            && r.AsOfDate <= plannedDate);
+                            && r.AsOfDate <= plannedDate
+                            && (r.VesselType == null || (normalizedVesselType != null && r.VesselType == normalizedVesselType)));
                         if (!hasTableRate)
                         {
                             hasMissingRates = true;
@@ -1292,7 +1296,8 @@ namespace IBS.Services.MSAP
             if (model.ServiceEntries != null)
             {
                 var serviceIds = model.ServiceEntries.Select(e => e.ServiceId).Distinct().ToList();
-                var validServices = (await unitOfWork.Service.GetAllAsync(service => serviceIds.Contains(service.ServiceId), ct)).Select(service => service.ServiceId).ToHashSet();
+                var validServices = (await unitOfWork.Service.GetAllAsync(service => serviceIds.Contains(service.ServiceId), ct))
+                    .ToDictionary(service => service.ServiceId);
                 foreach (var entry in model.ServiceEntries)
                 {
                     if (!tugIds.Contains(entry.TugboatId))
@@ -1304,7 +1309,7 @@ namespace IBS.Services.MSAP
                     {
                         return "Choose a valid tariff basis and BAF method.";
                     }
-                    if (!validServices.Contains(entry.ServiceId))
+                    if (!validServices.TryGetValue(entry.ServiceId, out var service))
                     {
                         return "Choose a valid service for each service entry.";
                     }
@@ -1320,18 +1325,20 @@ namespace IBS.Services.MSAP
                     {
                         continue;
                     }
+                    if (MsapConstants.IsWateringService(service.ServiceNumber))
+                    {
+                        continue;
+                    }
                     if (entry.ManualTariffRate.HasValue && entry.ManualTariffRate.Value == 0)
                     {
                         entry.ManualTariffRate = null;
                     }
                     var rateDate = DateOnly.FromDateTime(model.PlannedStart);
                     var tariffRate = entry.ManualTariffRate
-                        ?? (await unitOfWork.TariffTable.GetApplicableRateAsync(model.CustomerId.Value, model.TerminalId, entry.ServiceId, rateDate, ct))?.Dispatch;
+                        ?? (await unitOfWork.TariffTable.GetApplicableRateAsync(model.CustomerId.Value, model.TerminalId, entry.ServiceId, rateDate, ct, vessel.VesselType))?.Dispatch;
                     if (confirming && tariffRate is not > 0)
                     {
-                        var serviceName = validServices.Contains(entry.ServiceId)
-                            ? (await unitOfWork.Service.GetAsync(s => s.ServiceId == entry.ServiceId, ct))?.ServiceName
-                            : $"Service #{entry.ServiceId}";
+                        var serviceName = string.IsNullOrWhiteSpace(service.ServiceName) ? $"Service #{entry.ServiceId}" : service.ServiceName;
                         return $"Cannot approve schedule with pending rate on {serviceName}. Establish rate in Rate Editor or set an authorized manual rate.";
                     }
                 }
@@ -1353,6 +1360,11 @@ namespace IBS.Services.MSAP
 
         private async Task SetTariffOverridesAsync(VesselSchedule model, VesselSchedule? previous, CancellationToken ct)
         {
+            var vesselType = model.Vessel?.VesselType ?? model.VesselType;
+            if (string.IsNullOrWhiteSpace(vesselType) && model.VesselId > 0)
+            {
+                vesselType = (await unitOfWork.Vessel.GetAsync(v => v.VesselId == model.VesselId, ct))?.VesselType;
+            }
             foreach (VesselScheduleServiceEntry entry in model.ServiceEntries)
             {
                 VesselScheduleServiceEntry? saved = previous?.ServiceEntries.SingleOrDefault(item => item.VesselScheduleServiceEntryId == entry.VesselScheduleServiceEntryId);
@@ -1365,7 +1377,7 @@ namespace IBS.Services.MSAP
                 }
                 TariffRate? rate = entry.ManualTariffRate.HasValue
                     ? await unitOfWork.TariffTable.GetApplicableRateAsync(model.CustomerId!.Value, model.TerminalId,
-                        entry.ServiceId, DateOnly.FromDateTime(model.PlannedStart), ct) : null;
+                        entry.ServiceId, DateOnly.FromDateTime(model.PlannedStart), ct, vesselType) : null;
                 entry.IsManualTariffOverride = entry.ManualTariffRate.HasValue && rate != null && rate.Dispatch != entry.ManualTariffRate;
             }
         }

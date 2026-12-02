@@ -29,6 +29,7 @@ namespace IBS.Models.MSAP.ViewModels
         public string PortName { get; set; } = "";
         public string TerminalName { get; set; } = "";
         public string ServiceName { get; set; } = "";
+        public string? VesselType { get; set; }
         public DateOnly EffectiveDate { get; set; }
         public DateOnly? BaselineDate { get; set; }
         public decimal? StoredAmount { get; set; }

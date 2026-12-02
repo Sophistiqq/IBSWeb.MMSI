@@ -704,7 +704,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
             decimal? tableRate;
             if (kind == RateTableKind.Tariff)
             {
-                var rate = await unitOfWork.TariffTable.GetApplicableRateAsync(schedule.CustomerId.GetValueOrDefault(), schedule.TerminalId, entry.ServiceId, rateDate, ct);
+                var rate = await unitOfWork.TariffTable.GetApplicableRateAsync(schedule.CustomerId.GetValueOrDefault(), schedule.TerminalId, entry.ServiceId, rateDate, ct, schedule.Vessel?.VesselType ?? schedule.VesselType);
                 if (rate == null || rate.Dispatch <= 0)
                 {
                     return BadRequest(new { message = "No valid rate found in rate table to adopt." });
@@ -847,7 +847,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
 
         [HttpGet]
         [RequireAnyAccess(ProcedureEnum.ApproveSchedule, ProcedureEnum.ManageRates, ProcedureEnum.ApproveRateUpload)]
-        public async Task<IActionResult> GetTariffRate(int customerId, int terminalId, int serviceId, DateTime? date, CancellationToken ct)
+        public async Task<IActionResult> GetTariffRate(int customerId, int terminalId, int serviceId, DateTime? date, CancellationToken ct, string? vesselType = null)
         {
             if (customerId <= 0 || serviceId <= 0)
             {
@@ -856,7 +856,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
 
             var asOfDate = DateOnly.FromDateTime(date ?? DateTimeHelper.GetCurrentPhilippineTime());
 
-            var rate = await unitOfWork.TariffTable.GetApplicableRateAsync(customerId, terminalId, serviceId, asOfDate, ct);
+            var rate = await unitOfWork.TariffTable.GetApplicableRateAsync(customerId, terminalId, serviceId, asOfDate, ct, vesselType);
 
             var bafRate = await unitOfWork.BafTable.GetApplicableRateAsync(customerId, terminalId, serviceId, asOfDate, ct);
             if (bafRate?.AsOfDate < ScheduledTicketCharges.BafCycleStart(asOfDate))

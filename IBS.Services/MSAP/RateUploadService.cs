@@ -109,7 +109,8 @@ namespace IBS.Services.MSAP
             int? customerId = null,
             int? portId = null,
             int? terminalId = null,
-            int? serviceId = null)
+            int? serviceId = null,
+            string? vesselType = null)
         {
             if (!Enum.IsDefined(kind) || asOf.Year is < 1900 or > 9998)
             {
@@ -132,6 +133,7 @@ namespace IBS.Services.MSAP
             var effectiveMode = !id.HasValue && (string.Equals(mode, "combined", StringComparison.OrdinalIgnoreCase) || (schedule != null && string.IsNullOrEmpty(mode)))
                 ? "combined"
                 : "single";
+            var normalizedVesselType = MsapConstants.NormalizeTariffVesselType(vesselType);
 
             var model = new RateEditorViewModel
             {
@@ -144,7 +146,8 @@ namespace IBS.Services.MSAP
                 SelectedCustomerId = customerId ?? schedule?.CustomerId,
                 SelectedPortId = portId ?? schedule?.PortId,
                 SelectedTerminalId = terminalId ?? schedule?.TerminalId,
-                SelectedServiceId = serviceId
+                SelectedServiceId = serviceId,
+                SelectedVesselType = normalizedVesselType
             };
 
             if (id.HasValue)
@@ -158,7 +161,7 @@ namespace IBS.Services.MSAP
             }
             else if (effectiveMode == "combined")
             {
-                model.CombinedRows = await GetCombinedRowsAsync(effectiveAsOf, schedule, model.SelectedCustomerId, model.SelectedPortId, model.SelectedTerminalId, model.SelectedServiceId, ct);
+                model.CombinedRows = await GetCombinedRowsAsync(effectiveAsOf, schedule, model.SelectedCustomerId, model.SelectedPortId, model.SelectedTerminalId, model.SelectedServiceId, normalizedVesselType, ct);
             }
             else
             {
@@ -183,6 +186,7 @@ namespace IBS.Services.MSAP
             int? portId,
             int? terminalId,
             int? serviceId,
+            string? vesselType,
             CancellationToken ct)
         {
             var tariffRows = await GetRowsAsync(RateTableKind.Tariff, null, asOf, ct);
@@ -195,17 +199,19 @@ namespace IBS.Services.MSAP
             }
 
             var bafCycleStart = ScheduledTicketCharges.BafCycleStart(asOf);
-            var combinedMap = new Dictionary<(int CustomerId, int TerminalId, int ServiceId), RateEditorCombinedRowViewModel>();
+            var combinedMap = new Dictionary<(int CustomerId, int TerminalId, int ServiceId, string? VesselType), RateEditorCombinedRowViewModel>();
 
             foreach (var t in tariffRows)
             {
-                var key = (t.CustomerId, t.TerminalId, t.ServiceId);
+                var normalizedType = MsapConstants.NormalizeTariffVesselType(t.VesselType);
+                var key = (t.CustomerId, t.TerminalId, t.ServiceId, normalizedType);
                 combinedMap[key] = new RateEditorCombinedRowViewModel
                 {
                     CustomerId = t.CustomerId, CustomerCode = t.CustomerCode, CustomerName = t.CustomerName,
                     PortId = t.PortId, PortCode = t.PortCode, PortName = t.PortName,
                     TerminalId = t.TerminalId, TerminalCode = t.TerminalCode, TerminalName = t.TerminalName,
                     ServiceId = t.ServiceId, ServiceCode = t.ServiceCode, ServiceName = t.ServiceName,
+                    VesselType = normalizedType,
                     TariffEffectiveDate = t.EffectiveDate,
                     TariffAmount = t.Amount,
                     TariffExistingRateId = t.ExistingRateId,
@@ -218,23 +224,10 @@ namespace IBS.Services.MSAP
                 };
             }
 
-            foreach (var b in bafRows)
-            {
-                var key = (b.CustomerId, b.TerminalId, b.ServiceId);
-                if (!combinedMap.TryGetValue(key, out var item))
-                {
-                    item = new RateEditorCombinedRowViewModel
-                    {
-                        CustomerId = b.CustomerId, CustomerCode = b.CustomerCode, CustomerName = b.CustomerName,
-                        PortId = b.PortId, PortCode = b.PortCode, PortName = b.PortName,
-                        TerminalId = b.TerminalId, TerminalCode = b.TerminalCode, TerminalName = b.TerminalName,
-                        ServiceId = b.ServiceId, ServiceCode = b.ServiceCode, ServiceName = b.ServiceName,
-                        TariffEffectiveDate = asOf,
-                        IsPendingTariff = true
-                    };
-                    combinedMap[key] = item;
-                }
+            var bafByKey = bafRows.ToDictionary(b => (b.CustomerId, b.TerminalId, b.ServiceId));
 
+            void ApplyBafToItem(RateEditorCombinedRowViewModel item, RateUploadRowViewModel b)
+            {
                 var isCurrentCycle = b.EffectiveDate >= bafCycleStart;
                 item.BafBaselineDate = b.BaselineDate;
                 item.BafStoredAmount = b.StoredAmount;
@@ -255,18 +248,52 @@ namespace IBS.Services.MSAP
                 }
             }
 
+            foreach (var b in bafRows)
+            {
+                var matchingItems = combinedMap.Values
+                    .Where(item => item.CustomerId == b.CustomerId && item.TerminalId == b.TerminalId && item.ServiceId == b.ServiceId)
+                    .ToList();
+                if (matchingItems.Count == 0)
+                {
+                    var item = new RateEditorCombinedRowViewModel
+                    {
+                        CustomerId = b.CustomerId, CustomerCode = b.CustomerCode, CustomerName = b.CustomerName,
+                        PortId = b.PortId, PortCode = b.PortCode, PortName = b.PortName,
+                        TerminalId = b.TerminalId, TerminalCode = b.TerminalCode, TerminalName = b.TerminalName,
+                        ServiceId = b.ServiceId, ServiceCode = b.ServiceCode, ServiceName = b.ServiceName,
+                        VesselType = null,
+                        TariffEffectiveDate = asOf,
+                        IsPendingTariff = true
+                    };
+                    combinedMap[(b.CustomerId, b.TerminalId, b.ServiceId, (string?)null)] = item;
+                    matchingItems.Add(item);
+                }
+                foreach (var item in matchingItems)
+                {
+                    ApplyBafToItem(item, b);
+                }
+            }
+
             if (schedule != null && schedule.CustomerId.HasValue)
             {
                 var today = DateOnly.FromDateTime(DateTimeHelper.GetCurrentPhilippineTime());
                 var defaultTariffDate = asOf > today ? today : asOf;
-                var activeEntries = schedule.ServiceEntries.Where(e => !e.CancelledAt.HasValue).ToList();
+                var scheduleVesselType = MsapConstants.NormalizeTariffVesselType(schedule.Vessel?.VesselType ?? schedule.VesselType);
+                var activeEntries = schedule.ServiceEntries
+                    .Where(e => !e.CancelledAt.HasValue && !MsapConstants.IsWateringService(e.Service?.ServiceNumber))
+                    .ToList();
                 var scheduleServiceIds = activeEntries.Select(e => e.ServiceId).Distinct().ToHashSet();
 
                 foreach (var group in activeEntries.GroupBy(e => e.ServiceId))
                 {
                     var first = group.First();
-                    var key = (schedule.CustomerId.Value, schedule.TerminalId, group.Key);
-                    if (!combinedMap.TryGetValue(key, out var item))
+                    RateEditorCombinedRowViewModel? item = null;
+                    if (scheduleVesselType != null)
+                    {
+                        combinedMap.TryGetValue((schedule.CustomerId.Value, schedule.TerminalId, group.Key, scheduleVesselType), out item);
+                    }
+                    item ??= combinedMap.GetValueOrDefault((schedule.CustomerId.Value, schedule.TerminalId, group.Key, (string?)null));
+                    if (item == null)
                     {
                         item = new RateEditorCombinedRowViewModel
                         {
@@ -282,12 +309,17 @@ namespace IBS.Services.MSAP
                             ServiceId = group.Key,
                             ServiceCode = first.Service?.ServiceNumber ?? "",
                             ServiceName = first.Service?.ServiceName ?? $"Service #{group.Key}",
+                            VesselType = scheduleVesselType,
                             TariffEffectiveDate = defaultTariffDate,
                             BafEffectiveDate = bafCycleStart,
                             IsPendingTariff = true,
                             IsPendingBaf = true
                         };
-                        combinedMap[key] = item;
+                        if (bafByKey.TryGetValue((schedule.CustomerId.Value, schedule.TerminalId, group.Key), out var existingBaf))
+                        {
+                            ApplyBafToItem(item, existingBaf);
+                        }
+                        combinedMap[(schedule.CustomerId.Value, schedule.TerminalId, group.Key, scheduleVesselType)] = item;
                     }
 
                     item.SourceScheduleId = schedule.VesselScheduleId;
@@ -312,12 +344,13 @@ namespace IBS.Services.MSAP
                     .OrderByDescending(r => scheduleServiceIds.Contains(r.ServiceId))
                     .ThenByDescending(r => r.IsPendingTariff || r.IsPendingBaf)
                     .ThenBy(r => r.ServiceName)
+                    .ThenBy(r => r.VesselType)
                     .ToList();
             }
 
             if (customerId.HasValue && portId.HasValue && terminalId.HasValue && serviceId.HasValue)
             {
-                var key = (customerId.Value, terminalId.Value, serviceId.Value);
+                var key = (customerId.Value, terminalId.Value, serviceId.Value, vesselType);
                 if (!combinedMap.ContainsKey(key))
                 {
                     var customer = await _db.Customers.AsNoTracking().SingleOrDefaultAsync(c => c.CustomerId == customerId.Value && c.Company == MsapConstants.Company_MMSI, ct);
@@ -326,17 +359,23 @@ namespace IBS.Services.MSAP
                     var service = await _db.MsapServices.AsNoTracking().SingleOrDefaultAsync(s => s.ServiceId == serviceId.Value, ct);
                     if (customer != null && port != null && terminal != null && service != null)
                     {
-                        combinedMap[key] = new RateEditorCombinedRowViewModel
+                        var item = new RateEditorCombinedRowViewModel
                         {
                             CustomerId = customer.CustomerId, CustomerCode = customer.CustomerCode, CustomerName = customer.CustomerName,
                             PortId = port.PortId, PortCode = port.PortNumber, PortName = port.PortName,
                             TerminalId = terminal.TerminalId, TerminalCode = terminal.TerminalNumber, TerminalName = terminal.TerminalName,
                             ServiceId = service.ServiceId, ServiceCode = service.ServiceNumber, ServiceName = service.ServiceName,
+                            VesselType = vesselType,
                             TariffEffectiveDate = asOf,
                             BafEffectiveDate = bafCycleStart,
                             IsPendingTariff = true,
                             IsPendingBaf = true
                         };
+                        if (bafByKey.TryGetValue((customer.CustomerId, terminal.TerminalId, service.ServiceId), out var existingBaf))
+                        {
+                            ApplyBafToItem(item, existingBaf);
+                        }
+                        combinedMap[key] = item;
                     }
                 }
             }
@@ -345,6 +384,7 @@ namespace IBS.Services.MSAP
                 .OrderBy(r => r.CustomerCode)
                 .ThenBy(r => r.TerminalCode)
                 .ThenBy(r => r.ServiceName)
+                .ThenBy(r => r.VesselType)
                 .ToList();
         }
 
@@ -360,6 +400,7 @@ namespace IBS.Services.MSAP
                     PortId = rate.PortId, PortCode = rate.Port.PortNumber, PortName = rate.Port.PortName,
                     TerminalId = rate.TerminalId, TerminalCode = rate.Terminal.TerminalNumber, TerminalName = rate.Terminal.TerminalName,
                     ServiceId = rate.ServiceId, ServiceCode = rate.Service.ServiceNumber, ServiceName = rate.Service.ServiceName,
+                    VesselType = rate.VesselType,
                     EffectiveDate = rate.AsOfDate, Amount = rate.Dispatch, ExistingRateId = rate.TariffRateId, BaselineRateId = rate.TariffRateId,
                     BaselineDate = rate.AsOfDate, StoredAmount = rate.Dispatch, BaselineUpdatedAt = rate.UpdateDate ?? rate.CreatedDate,
                     CreatedBy = rate.CreatedBy, CreatedAt = rate.CreatedDate, UpdatedBy = rate.UpdateBy,
@@ -416,7 +457,7 @@ namespace IBS.Services.MSAP
             };
         }
 
-        public static List<string> ValidateRows(IReadOnlyList<RateUploadRowViewModel> rows)
+        public static List<string> ValidateRows(IReadOnlyList<RateUploadRowViewModel> rows, RateTableKind? kind = null)
         {
             var errors = new List<string>();
             if (rows.Count is 0 or > 10000)
@@ -424,7 +465,7 @@ namespace IBS.Services.MSAP
                 errors.Add("Save between 1 and 10,000 rate rows.");
                 return errors;
             }
-            var keys = new HashSet<(int, int, int, DateOnly)>();
+            var keys = new HashSet<(int, int, int, DateOnly, string?)>();
             for (int index = 0; index < rows.Count; index++)
             {
                 RateUploadRowViewModel row = rows[index];
@@ -440,9 +481,24 @@ namespace IBS.Services.MSAP
                 {
                     errors.Add($"Row {index + 1}: enter a nonnegative amount with at most two decimal places. Blank is not zero.");
                 }
-                if (!keys.Add((row.CustomerId, row.TerminalId, row.ServiceId, row.EffectiveDate)))
+                if (!MsapConstants.TryNormalizeTariffVesselType(row.VesselType, out var normalizedVesselType))
                 {
-                    errors.Add($"Row {index + 1}: duplicate customer, terminal, service and effective date.");
+                    errors.Add($"Row {index + 1}: vessel type must be Local (L), Foreign (F), or blank (Generic).");
+                }
+                else
+                {
+                    if (kind == RateTableKind.BAF && normalizedVesselType != null)
+                    {
+                        errors.Add($"Row {index + 1}: BAF rates do not support a vessel type.");
+                    }
+                    else
+                    {
+                        row.VesselType = kind == RateTableKind.BAF ? null : normalizedVesselType;
+                    }
+                }
+                if (!keys.Add((row.CustomerId, row.TerminalId, row.ServiceId, row.EffectiveDate, kind == RateTableKind.BAF ? null : normalizedVesselType)))
+                {
+                    errors.Add($"Row {index + 1}: duplicate customer, terminal, service, vessel type and effective date.");
                 }
             }
             return errors;
@@ -460,7 +516,7 @@ namespace IBS.Services.MSAP
             {
                 return ServiceResult<Guid>.Failure("Choose Tariff or BAF.");
             }
-            List<string> errors = ValidateRows(model.Rows);
+            List<string> errors = ValidateRows(model.Rows, model.Kind);
             if (errors.Count > 0)
             {
                 return ServiceResult<Guid>.Failure(string.Join("\n", errors.Take(100)));
@@ -608,7 +664,7 @@ namespace IBS.Services.MSAP
             }
             string before = update.RowsJson;
             List<RateUploadRowViewModel> rows = JsonSerializer.Deserialize<List<RateUploadRowViewModel>>(update.RowsJson)!;
-            if (ValidateRows(rows).Count > 0)
+            if (ValidateRows(rows, update.RateKind).Count > 0)
             {
                 return ServiceResult.Failure("This draft has invalid rows. Create a new draft in the rate editor.");
             }
@@ -667,7 +723,7 @@ namespace IBS.Services.MSAP
             // Serialize activation so two approvals cannot both pass the same baseline check.
             await _db.AcquireAdvisoryXactLockAsync(MsapLockExtensions.RateTableActivation, ct);
             List<RateUploadRowViewModel> rows = JsonSerializer.Deserialize<List<RateUploadRowViewModel>>(update.RowsJson)!.Where(row => row.Selected).ToList();
-            if (ValidateRows(rows).Count > 0 || !Enum.IsDefined(update.RateKind))
+            if (!Enum.IsDefined(update.RateKind) || ValidateRows(rows, update.RateKind).Count > 0)
             {
                 return ServiceResult.Failure("The selected rows are invalid. Refresh and review the draft.");
             }
@@ -716,7 +772,7 @@ namespace IBS.Services.MSAP
                 {
                     return ServiceResult.Failure("Only the preparer can submit an unsubmitted draft.");
                 }
-                if (ValidateRows(allRows).Count > 0)
+                if (ValidateRows(allRows, update.RateKind).Count > 0)
                 {
                     return ServiceResult.Failure("This draft has invalid rows. Create a new draft in the rate editor.");
                 }
@@ -741,7 +797,7 @@ namespace IBS.Services.MSAP
             }
 
             var selected = allRows.Where(row => row.Selected).ToList();
-            if (ValidateRows(selected).Count > 0 || !Enum.IsDefined(update.RateKind))
+            if (!Enum.IsDefined(update.RateKind) || ValidateRows(selected, update.RateKind).Count > 0)
             {
                 return ServiceResult.Failure("The selected rows are invalid. Refresh and review the draft.");
             }
@@ -786,7 +842,13 @@ namespace IBS.Services.MSAP
                 {
                     var rate = row.ExistingRateId.HasValue && existingTariffRates.TryGetValue(row.ExistingRateId.Value, out var foundTariff)
                         ? foundTariff
-                        : new TariffRate { CustomerId = row.CustomerId, PortId = row.PortId, TerminalId = row.TerminalId, ServiceId = row.ServiceId, AsOfDate = row.EffectiveDate, CreatedBy = update.UploadedBy, CreatedDate = now };
+                        : new TariffRate
+                        {
+                            CustomerId = row.CustomerId, PortId = row.PortId, TerminalId = row.TerminalId,
+                            ServiceId = row.ServiceId, AsOfDate = row.EffectiveDate,
+                            VesselType = MsapConstants.NormalizeTariffVesselType(row.VesselType),
+                            CreatedBy = update.UploadedBy, CreatedDate = now
+                        };
                     rate.Dispatch = row.Amount!.Value;
                     rate.UpdateBy = actor.Name.Trim();
                     rate.UpdateDate = now;
@@ -835,6 +897,7 @@ namespace IBS.Services.MSAP
                 .Include(t => t.CustomerOrderSlip)
                 .Include(t => t.ExpectedServiceEntry)
                 .Include(t => t.Service)
+                .Include(t => t.Vessel)
                 .Where(t => customers.Contains(t.CustomerId)
                     && t.Customer.Company == MsapConstants.Company_MMSI
                     && t.DateLeft != null && t.DateLeft >= minDate
@@ -917,7 +980,10 @@ namespace IBS.Services.MSAP
             List<int> customers = included.Select(row => row.CustomerId).Distinct().ToList();
             DateOnly from = included.Min(row => row.EffectiveDate);
             // shortcut: review the latest 200 candidate tickets; use the COS review for older jobs until impact paging is needed.
-            List<DispatchTicket> candidates = await _db.MsapDispatchTickets.AsNoTracking().Include(ticket => ticket.CustomerOrderSlip).Include(ticket => ticket.ExpectedServiceEntry)
+            List<DispatchTicket> candidates = await _db.MsapDispatchTickets.AsNoTracking()
+                .Include(ticket => ticket.CustomerOrderSlip)
+                .Include(ticket => ticket.ExpectedServiceEntry)
+                .Include(ticket => ticket.Vessel)
                 .Where(ticket => customers.Contains(ticket.CustomerId) && ticket.Customer.Company == MsapConstants.Company_MMSI
                     && ticket.DateLeft >= from && ticket.CustomerOrderSlipId != null
                     && (!tariff || !ticket.IsManualTariffRate
@@ -929,7 +995,7 @@ namespace IBS.Services.MSAP
             model.ImpactLimitReached = candidates.Count > 200;
             foreach (var ticket in candidates.Take(200))
             {
-                TariffRate? basic = tariff ? await _work.TariffTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft!.Value, ct) : null;
+                TariffRate? basic = tariff ? await _work.TariffTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft!.Value, ct, ticket.Vessel?.VesselType) : null;
                 BafRate? baf = !tariff ? await _work.BafTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft!.Value, ct) : null;
                 if (tariff && ticket.ExpectedServiceEntry != null
                     && ScheduledTicketCharges.ManualTariffForServiceDate(ticket, ticket.ExpectedServiceEntry, basic).HasValue)
@@ -940,7 +1006,8 @@ namespace IBS.Services.MSAP
                 decimal? amount = tariff ? basic?.Dispatch : baf?.Amount;
                 if (!amount.HasValue || (!tariff && baf != null && baf.AsOfDate < ScheduledTicketCharges.BafCycleStart(ticket.DateLeft!.Value))
                     || !included.Any(row => row.CustomerId == ticket.CustomerId && row.TerminalId == ticket.TerminalId
-                    && row.ServiceId == ticket.ServiceId && row.EffectiveDate == date)
+                    && row.ServiceId == ticket.ServiceId && row.EffectiveDate == date
+                    && (!tariff || MsapConstants.NormalizeTariffVesselType(row.VesselType) == basic?.VesselType))
                     || (ticket.Status == MsapConstants.DispatchTicketStatus.ForBilling && (tariff ? ticket.DispatchRate : ticket.BAFRate) == amount
                         && (tariff || !ticket.IsManualBafRate)))
                 {
@@ -982,7 +1049,7 @@ namespace IBS.Services.MSAP
                 List<RateUploadRowViewModel> rows = JsonSerializer.Deserialize<List<RateUploadRowViewModel>>(json)!;
                 return JsonSerializer.Serialize(rows.Where(row => !activating || row.Selected).Select(row => new
                 {
-                    row.CustomerId, row.PortId, row.TerminalId, row.ServiceId,
+                    row.CustomerId, row.PortId, row.TerminalId, row.ServiceId, row.VesselType,
                     row.EffectiveDate, BaselineAmount = row.StoredAmount, row.BaselineDate,
                     row.SourceScheduleId, row.SourceServiceEntryId, row.SourceRevision,
                     Amount = activating && previous ? row.StoredAmount : row.Amount, row.Selected
@@ -1041,9 +1108,11 @@ namespace IBS.Services.MSAP
             var customerIds = rows.Select(row => row.CustomerId).Distinct().ToList();
             var terminalIds = rows.Select(row => row.TerminalId).Distinct().ToList();
             var serviceIds = rows.Select(row => row.ServiceId).Distinct().ToList();
-            var keys = rows.Select(row => (row.CustomerId, row.TerminalId, row.ServiceId)).ToHashSet();
+            string? RowVesselType(RateUploadRowViewModel row) =>
+                kind == RateTableKind.Tariff ? MsapConstants.NormalizeTariffVesselType(row.VesselType) : null;
+            var keys = rows.Select(row => (row.CustomerId, row.TerminalId, row.ServiceId, VesselType: RowVesselType(row))).ToHashSet();
 
-            List<(int CustomerId, int TerminalId, int ServiceId, DateOnly EffectiveDate, int RateId, DateTime? UpdatedAt, decimal Amount)> rates;
+            List<(int CustomerId, int TerminalId, int ServiceId, string? VesselType, DateOnly EffectiveDate, int RateId, DateTime? UpdatedAt, decimal Amount)> rates;
             if (kind == RateTableKind.Tariff)
             {
                 var raw = await _db.MsapTariffRates.AsNoTracking()
@@ -1057,14 +1126,15 @@ namespace IBS.Services.MSAP
                         rate.CustomerId,
                         rate.TerminalId,
                         rate.ServiceId,
+                        rate.VesselType,
                         rate.AsOfDate,
                         RateId = rate.TariffRateId,
                         UpdatedAt = rate.UpdateDate ?? rate.CreatedDate,
                         Amount = rate.Dispatch
                     })
                     .ToListAsync(ct);
-                rates = raw.Where(r => keys.Contains((r.CustomerId, r.TerminalId, r.ServiceId)))
-                    .Select(r => (r.CustomerId, r.TerminalId, r.ServiceId, r.AsOfDate, r.RateId, r.UpdatedAt, r.Amount))
+                rates = raw.Where(r => keys.Contains((r.CustomerId, r.TerminalId, r.ServiceId, r.VesselType)))
+                    .Select(r => (r.CustomerId, r.TerminalId, r.ServiceId, r.VesselType, r.AsOfDate, r.RateId, r.UpdatedAt, r.Amount))
                     .ToList();
             }
             else
@@ -1086,16 +1156,16 @@ namespace IBS.Services.MSAP
                         Amount = rate.Amount
                     })
                     .ToListAsync(ct);
-                rates = raw.Where(r => keys.Contains((r.CustomerId, r.TerminalId, r.ServiceId)))
-                    .Select(r => (r.CustomerId, r.TerminalId, r.ServiceId, r.AsOfDate, r.RateId, r.UpdatedAt, r.Amount))
+                rates = raw.Where(r => keys.Contains((r.CustomerId, r.TerminalId, r.ServiceId, (string?)null)))
+                    .Select(r => (r.CustomerId, r.TerminalId, r.ServiceId, (string?)null, r.AsOfDate, r.RateId, r.UpdatedAt, r.Amount))
                     .ToList();
             }
 
-            var lookup = rates.ToLookup(rate => (rate.CustomerId, rate.TerminalId, rate.ServiceId));
+            var lookup = rates.ToLookup(rate => (rate.CustomerId, rate.TerminalId, rate.ServiceId, rate.VesselType));
             var changed = false;
             foreach (var row in rows)
             {
-                var baseline = lookup[(row.CustomerId, row.TerminalId, row.ServiceId)]
+                var baseline = lookup[(row.CustomerId, row.TerminalId, row.ServiceId, RowVesselType(row))]
                     .Where(rate => rate.EffectiveDate <= row.EffectiveDate)
                     .OrderByDescending(rate => rate.EffectiveDate)
                     .ThenByDescending(rate => rate.RateId)

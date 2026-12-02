@@ -17,6 +17,7 @@ namespace IBS.Models.MSAP.ViewModels
         public int ServiceId { get; set; }
         public string ServiceCode { get; set; } = "";
         public string ServiceName { get; set; } = "";
+        public string? VesselType { get; set; }
 
         public DateOnly TariffEffectiveDate { get; set; }
         [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]

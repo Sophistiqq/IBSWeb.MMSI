@@ -73,6 +73,9 @@
                 serviceId,
                 date: review.dataset.plannedStart
             });
+            if (review.dataset.vesselType) {
+                params.set('vesselType', review.dataset.vesselType);
+            }
             rateLookupCache.set(serviceId, fetch(review.dataset.rateUrl + '?' + params).then(response => {
                 if (!response.ok || response.redirected) throw new Error('Rate lookup unavailable');
                 return response.json();
@@ -81,6 +84,7 @@
         return rateLookupCache.get(serviceId);
     };
     review.querySelectorAll('[data-review-service]').forEach(async row => {
+        if (row.dataset.watering === 'true') return;
         const cells = [...row.querySelectorAll('[data-review-rate]')];
         if (!cells.length) return;
         try {

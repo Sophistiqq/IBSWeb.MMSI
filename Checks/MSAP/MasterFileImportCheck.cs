@@ -81,11 +81,15 @@ namespace Checks.MSAP
             Check(masked.Text("TIN") == string.Empty && masked.Text("ALT") == string.Empty,
                 "VFP spaced-dash masks must be treated as blank.");
             var tugboats = await ReadAsync("tugboat.csv", "RECID,NUMBER,NAME,COMPANYOWN,OWNER\n1,001,AMATA MARU,True,000\n2,005,DINAGAT,,002\n");
+            var tariffTypes = await ReadAsync("tariff.csv", "DATE,CUSTNO,PORT,TERMINAL,SERVICE,DISPATCH,BAF,TYPE\n2026-01-01,0015,001,001-002,003,1000.00,250.00,L\n2026-01-01,0015,001,001-002,003,2000.00,250.00,F\n");
+            Check(tariffTypes.Count == 2 && tariffTypes[0].Text("TYPE") == "L" && tariffTypes[1].Text("TYPE") == "F",
+                "IBS-165: tariff.csv must parse TYPE column for L/F rows.");
             Check(MasterFileImportColumns.For("tugboat").All(column => column.Key is not ("COMPANYOWN" or "RECID" or "PORT"))
-                && MasterFileImportColumns.For("tariff").All(column => column.Key is not ("TYPE" or "VESSEL" or "RECID"))
+                && MasterFileImportColumns.For("tariff").All(column => column.Key is not ("VESSEL" or "RECID"))
+                && MasterFileImportColumns.For("tariff").Any(column => column.Key == "TYPE" && !column.Required)
                 && tugboats[0].Text("OWNER") == string.Empty && !tugboats[0].Fields.ContainsKey("COMPANYOWN")
                 && tugboats[1].Code("OWNER", 3) == "002" && !tugboats[1].Fields.ContainsKey("COMPANYOWN"),
-                "Tugboat import must omit COMPANYOWN/PORT/RECID, Tariff must omit TYPE/VESSEL/RECID, and blank COMPANYOWN with an external owner must be accepted.");
+                "Tugboat import must omit COMPANYOWN/PORT/RECID, Tariff must support optional TYPE and omit VESSEL/RECID, and blank COMPANYOWN with an external owner must be accepted.");
             var empty = new MasterFileImportCsv.Row(2, new Dictionary<string, string> { ["VATABLE"] = "", ["COMPANYOWN"] = "", ["TERMS"] = "", ["NUMBER"] = "001-002" });
             MustReject(() => empty.Flag("VATABLE"));
             MustReject(() => empty.Flag("COMPANYOWN"));

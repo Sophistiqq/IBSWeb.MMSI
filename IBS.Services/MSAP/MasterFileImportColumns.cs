@@ -11,7 +11,7 @@ namespace IBS.Services.MSAP
             string[] columns = kind switch
             {
                 "bankacct" => ["CODE|Bank account code", "BANK|Bank", "BANKNAME|Branch", "ACCOUNTNO|Account number", "ACCOUNTNAM|Account name"],
-                "tariff" => ["DATE|Effective date", "CUSTNO|Customer code", "PORT|Port code", "TERMINAL|Port-terminal code", "SERVICE|Service code", "DISPATCH|Tariff amount", "BAF|Final BAF amount"],
+                "tariff" => ["DATE|Effective date", "CUSTNO|Customer code", "PORT|Port code", "TERMINAL|Port-terminal code", "SERVICE|Service code", "DISPATCH|Tariff amount", "BAF|Final BAF amount", "TYPE|Vessel type"],
                 "customer" => ["NUMBER|Customer code", "NAME|Customer name", "ADDRESS|Address", "ZIP|ZIP code", "TIN|TIN", "BUSINESS|Business style", "TERMS|Payment term days", "VATTYPE|VAT type", "WHT|Withholding tax (2307)", "WVAT|Withholding VAT (2306)", "COSDISCOUNT|Default COS discount (%)", "ACTIVE|Active"],
                 "principal" => ["AGENT|Customer code", "NUMBER|Principal code", "NAME|Principal name", "ADDRESS|Address", "TIN|TIN", "BUSINESS|Business style", "TERMS|Payment term days", "VATABLE|VAT registered", "ACTIVE|Active"],
                 "tugmaster" => ["EMPNO|Captain code", "NAME|Captain name", "ACTIVE|Active"],
@@ -29,7 +29,7 @@ namespace IBS.Services.MSAP
                 return new MasterFileImportColumn
                 {
                     Key = parts[0], Label = parts[1], Choices = parts[0] is "ACTIVE" or "VATABLE" or "COMPANYOWN" or "WHT" or "WVAT" or "IOC" ? ["True", "False"]
-                        : parts[0] == "VATTYPE" ? ["Vatable", "Exempt", "Zero-Rated"] : kind == "vessel" && parts[0] == "TYPE" ? ["L", "F"] : [],
+                        : parts[0] == "VATTYPE" ? ["Vatable", "Exempt", "Zero-Rated"] : kind is "vessel" or "tariff" && parts[0] == "TYPE" ? ["L", "F"] : [],
                     Required = parts[0] is "NUMBER" or "NAME" or "CODE" or "DESC" or "EMPNO" or "ACTIVE" or "COMPANYOWN" or "TERMS" or "AGENT"
                         or "WHT" or "WVAT" or "COSDISCOUNT" or "IOC" or "CUSTNO" or "TERMINAL" or "SERVICE" or "DATE" or "DISPATCH" or "BAF"
                         or "BANK" or "ACCOUNTNO" or "ACCOUNTNAM" || kind == "customer" && parts[0] is "TIN" or "ZIP" || kind == "vessel" && parts[0] == "TYPE"
@@ -66,11 +66,7 @@ namespace IBS.Services.MSAP
             }
             if (kind == "tariff")
             {
-                columns.AddRange(
-                [
-                    new MasterFileImportColumn { Key = "TYPE", Label = "Legacy vessel type" },
-                    new MasterFileImportColumn { Key = "VESSEL", Label = "Legacy vessel code" }
-                ]);
+                columns.Add(new MasterFileImportColumn { Key = "VESSEL", Label = "Legacy vessel code" });
             }
             return columns;
         }
@@ -96,6 +92,7 @@ namespace IBS.Services.MSAP
                 "NUMBER" when kind == "terminal" => "Port-terminal code, for example 001-002.\nThe prefix must match an existing port code.",
                 "AGENT" or "CUSTNO" => "Use the service customer master code, preserving leading zeros.",
                 "DISPATCH" or "BAF" => "Supply a nonnegative amount with at most four decimal places.\nBlank is missing; 0 is explicit.\nImported amounts are staged for rate approval.",
+                "TYPE" when kind == "tariff" => "Optional vessel type: L/LOCAL, F/FOREIGN, or blank for generic.",
                 "DATE" => "Effective date in yyyy-MM-dd format.\nDo not replace historical dates merely to clear validation.",
                 "RECID" => "Optional legacy source ID for traceability.\nNever substitute this for a business code or current database ID.",
                 _ => "Confirm this master value.\nKeep business codes as text and preserve leading zeros."

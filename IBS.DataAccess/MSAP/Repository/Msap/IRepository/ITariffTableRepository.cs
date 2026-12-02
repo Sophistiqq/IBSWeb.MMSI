@@ -5,7 +5,7 @@ namespace IBS.DataAccess.MSAP.Repository.Msap.IRepository
 {
     public interface ITariffTableRepository : IRepository<TariffRate>
     {
-        Task<TariffRate?> GetApplicableRateAsync(int customerId, int terminalId, int serviceId, DateOnly serviceDate, CancellationToken cancellationToken);
+        Task<TariffRate?> GetApplicableRateAsync(int customerId, int terminalId, int serviceId, DateOnly serviceDate, CancellationToken cancellationToken, string? vesselType = null);
 
         Task<List<TariffRate>> GetRatesForExportAsync(DateOnly? dateFrom, DateOnly dateTo, CancellationToken cancellationToken);
 

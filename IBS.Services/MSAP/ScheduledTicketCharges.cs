@@ -31,17 +31,18 @@ namespace IBS.Services.MSAP
                     ticket.Service = service;
                 }
             }
-            var (rate, bafRate) = await ResolveRatesAsync(unitOfWork, ticket, ct);
+            var (rate, bafRate) = await ResolveRatesAsync(unitOfWork, ticket, schedule, ct);
             var blocker = Apply(ticket, schedule, entry, rate, bafRate);
             ticket.TariffBy = username;
             ticket.TariffDate = DateTimeHelper.GetCurrentPhilippineTime();
             return blocker;
         }
 
-        private static async Task<(TariffRate? Tariff, BafRate? Baf)> ResolveRatesAsync(IUnitOfWork unitOfWork, DispatchTicket ticket, CancellationToken ct)
+        private static async Task<(TariffRate? Tariff, BafRate? Baf)> ResolveRatesAsync(IUnitOfWork unitOfWork, DispatchTicket ticket, VesselSchedule? schedule, CancellationToken ct)
         {
+            var vesselType = ticket.Vessel?.VesselType ?? schedule?.Vessel?.VesselType ?? schedule?.VesselType;
             var rate = ticket.DateLeft.HasValue
-                ? await unitOfWork.TariffTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft.Value, ct)
+                ? await unitOfWork.TariffTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft.Value, ct, vesselType)
                 : null;
             var bafRate = ticket.DateLeft.HasValue
                 ? await unitOfWork.BafTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft.Value, ct)
@@ -67,7 +68,7 @@ namespace IBS.Services.MSAP
             {
                 preview.Service = service;
             }
-            var (tariff, baf) = await ResolveRatesAsync(work, ticket, ct);
+            var (tariff, baf) = await ResolveRatesAsync(work, ticket, schedule, ct);
             Apply(preview, schedule, entry, tariff, baf);
             return (preview, tariff, baf);
         }
@@ -177,7 +178,8 @@ namespace IBS.Services.MSAP
             {
                 throw new ArgumentOutOfRangeException(nameof(discount), "Discount must be between 0% and 100%.");
             }
-            var hours = Math.Max(ticket.RawDurationHours ?? ticket.TotalHours, 1m);
+            var billableHours = ticket.TotalHours > 0m ? ticket.TotalHours : (ticket.RawDurationHours ?? 0m);
+            var hours = Math.Max(Math.Round(billableHours, 2), 1m);
             var isWatering = isWateringOverride ?? IsWatering(ticket);
             var quantity = isWatering && ticket.Tons is > 0m
                 ? ticket.Tons.Value

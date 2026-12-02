@@ -74,8 +74,9 @@ namespace IBS.Services.MSAP
                     {
                         continue;
                     }
+                    var vesselType = ticket.Vessel?.VesselType ?? schedule.Vessel?.VesselType ?? schedule.VesselType;
                     var rate = ticket.DateLeft.HasValue
-                        ? await unitOfWork.TariffTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft.Value, ct)
+                        ? await unitOfWork.TariffTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft.Value, ct, vesselType)
                         : null;
                     var bafRate = ticket.DateLeft.HasValue
                         ? await unitOfWork.BafTable.GetApplicableRateAsync(ticket.CustomerId, ticket.TerminalId, ticket.ServiceId, ticket.DateLeft.Value, ct)

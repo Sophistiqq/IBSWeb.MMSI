@@ -55,6 +55,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
             int? portId = null,
             int? terminalId = null,
             int? serviceId = null,
+            string? vesselType = null,
             decimal? amount = null,
             int? scheduleId = null,
             string? mode = null,
@@ -77,7 +78,8 @@ namespace IBSWeb.Areas.MSAP.Controllers
                 customerId,
                 portId,
                 terminalId,
-                serviceId);
+                serviceId,
+                vesselType);
             if (model == null)
             {
                 return NotFound();

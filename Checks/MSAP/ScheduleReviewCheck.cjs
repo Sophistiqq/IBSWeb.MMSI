@@ -91,5 +91,20 @@ async function scenario(confirmations, results) {
         assert.equal(manualClasses.has('schedule-review-attention'), true, 'Saved manual rates must be flagged for attention.');
         assert.equal(tableClasses.has('schedule-review-attention'), false, 'Table-derived rates must not be flagged for attention.');
     }
+
+    // IBS-166: Watering rows with data-watering="true" must not trigger table-rate lookups.
+    let wateringFetchCount = 0;
+    const wateringCell = { textContent: 'Rated per ton' };
+    const wateringRow = { dataset: { reviewService: '14', watering: 'true' }, querySelectorAll: () => [wateringCell] };
+    const wateringReview = {
+        dataset: { customerId: '1', terminalId: '2', plannedStart: '2026-10-16T08:00', rateUrl: '/rates', vesselType: 'LOCAL' },
+        querySelectorAll: () => ({ forEach: callback => callback(wateringRow) })
+    };
+    vm.runInNewContext(source, {
+        document: { querySelectorAll: () => [], getElementById: id => id === 'scheduleReview' ? wateringReview : null }, URLSearchParams,
+        fetch: async () => { wateringFetchCount++; return { ok: true, json: async () => ({ exists: false }) }; }
+    });
+    assert.equal(wateringFetchCount, 0, 'IBS-166: Watering row must not query GetTariffRate.');
+    assert.equal(wateringCell.textContent, 'Rated per ton', 'IBS-166: Watering cell must not be overwritten.');
     console.log('PASS: review approval/cancellation, anti-forgery and review timestamp, explicit overlap acknowledgement, stale review errors and action recovery.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

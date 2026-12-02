@@ -16,6 +16,7 @@ namespace IBS.Models.MSAP.ViewModels
         public int? SelectedPortId { get; set; }
         public int? SelectedTerminalId { get; set; }
         public int? SelectedServiceId { get; set; }
+        public string? SelectedVesselType { get; set; }
         public decimal? InitialAmount { get; set; }
         public string Mode { get; set; } = "single";
         public int? ScheduleId { get; set; }

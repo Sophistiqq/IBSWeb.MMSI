@@ -357,7 +357,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
                     TugboatName = t.Tugboat?.TugboatName ?? "-",
                     ServiceName = MsapConstants.FormatServiceDisplay(t.Service?.ServiceNumber, t.Service?.ServiceName ?? "-", t.Tons),
                     TotalHours = t.TotalHours,
-                    EffectiveHours = Math.Max(t.RawDurationHours ?? t.TotalHours, 1m),
+                    EffectiveHours = Math.Max(Math.Round(t.TotalHours > 0m ? t.TotalHours : (t.RawDurationHours ?? 0m), 2), 1m),
                     DispatchChargeType = t.DispatchChargeType ?? "Per hour",
                     DispatchRate = t.DispatchRate,
                     BAFChargeType = t.BAFChargeType ?? "Per hour",
