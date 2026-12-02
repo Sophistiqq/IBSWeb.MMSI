@@ -1944,6 +1944,7 @@ namespace IBS.Services.MSAP
                     IsCompanyOwned = t.Tugboat.IsCompanyOwned,
                     IsManualTariffRate = t.IsManualTariffRate,
                     IsManualBafRate = t.IsManualBafRate,
+                    WaiveBafMinimumHours = t.WaiveBafMinimumHours,
                     DispatchRate = t.DispatchRate,
                     DispatchDiscount = t.DispatchDiscount,
                     DispatchNetAmount = t.DispatchNetRevenue,

@@ -97,8 +97,9 @@ const initializeCosTicketEntry = () => {
             return;
         }
         const minutes = (value.end - value.start) / 60000;
+        const waiveMinHours = form.dataset.waiveMinHours === 'true';
         actual.textContent = `${minutes.toFixed(0)} min · ${(minutes / 60).toFixed(2)} hours`;
-        billable.textContent = `${Math.max(minutes / 60, 1).toFixed(2)} hours`;
+        billable.textContent = `${(waiveMinHours ? minutes / 60 : Math.max(minutes / 60, 1)).toFixed(2)} hours`;
     };
     ['DateLeft', 'TimeLeft', 'DateArrived', 'TimeArrived'].forEach(name => form.elements[name].addEventListener('input', preview));
 

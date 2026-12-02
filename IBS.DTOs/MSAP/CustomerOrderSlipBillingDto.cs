@@ -50,6 +50,7 @@ namespace IBS.DTOs.MSAP
         public bool IsCompanyOwned { get; set; }
         public bool IsManualTariffRate { get; set; }
         public bool IsManualBafRate { get; set; }
+        public bool WaiveBafMinimumHours { get; set; }
         public decimal DispatchRate { get; set; }
         public decimal DispatchDiscount { get; set; }
         public string DispatchChargeType { get; set; } = string.Empty;

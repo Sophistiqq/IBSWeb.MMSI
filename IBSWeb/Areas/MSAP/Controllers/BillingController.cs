@@ -358,6 +358,8 @@ namespace IBSWeb.Areas.MSAP.Controllers
                     ServiceName = MsapConstants.FormatServiceDisplay(t.Service?.ServiceNumber, t.Service?.ServiceName ?? "-", t.Tons),
                     TotalHours = t.TotalHours,
                     EffectiveHours = Math.Max(Math.Round(t.TotalHours > 0m ? t.TotalHours : (t.RawDurationHours ?? 0m), 2), 1m),
+                    BafEffectiveHours = ScheduledTicketCharges.GetBafBillableHours(t),
+                    WaiveBafMinimumHours = t.WaiveBafMinimumHours,
                     DispatchChargeType = t.DispatchChargeType ?? "Per hour",
                     DispatchRate = t.DispatchRate,
                     BAFChargeType = t.BAFChargeType ?? "Per hour",

@@ -158,6 +158,16 @@ namespace IBSWeb.Areas.MSAP.Controllers
                 }
             }
             ViewBag.VesselSchedule = schedule;
+            if (ViewBag.ActualTicketEntry is DispatchTicketViewModel entryVm && schedule != null)
+            {
+                var targetEntry = schedule.ServiceEntries.SingleOrDefault(e => e.VesselScheduleServiceEntryId == entryVm.VesselScheduleServiceEntryId);
+                if (targetEntry != null && targetEntry.TariffBasis != IBS.Models.MSAP.Enums.TariffChargeBasis.PerHour)
+                {
+                    var asOfDate = entryVm.DateLeft ?? DateOnly.FromDateTime(schedule.PlannedStart);
+                    var bafRate = await unitOfWork.BafTable.GetApplicableRateAsync(customerOrderSlip.CustomerId, customerOrderSlip.TerminalId, targetEntry.ServiceId, asOfDate, cancellationToken);
+                    ViewData["WaiveBafMinimumHours"] = bafRate?.WaiveMinimumHours == true;
+                }
+            }
             ViewBag.JobProgress = await JobProgressCalculator.LoadAsync(unitOfWork, customerOrderSlip, schedule, cancellationToken);
 
             foreach (var ticket in customerOrderSlip.DispatchTickets)

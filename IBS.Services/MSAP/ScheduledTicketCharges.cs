@@ -141,7 +141,6 @@ namespace IBS.Services.MSAP
                 - ticket.DateLeft!.Value.ToDateTime(ticket.TimeLeft!.Value);
             ticket.RawDurationMinutes = (int)duration.TotalMinutes;
             ticket.RawDurationHours = (decimal)duration.TotalHours;
-            ticket.TotalHours = Math.Round(Math.Max(ticket.RawDurationHours.Value, 1m), 2);
             var discount = schedule.SkipCosDiscount ? 0m : schedule.CosDiscountPercent.GetValueOrDefault();
             if (isWatering)
             {
@@ -177,8 +176,12 @@ namespace IBS.Services.MSAP
                 ticket.IsManualTariffRate = manualTariff.HasValue;
                 ticket.IsManualBafRate = manualBaf.HasValue;
                 ticket.IsSplitPackageTariff = isSplitPackage;
-                ticket.WaiveBafMinimumHours = !manualBaf.HasValue && bafRate!.WaiveMinimumHours;
+                ticket.WaiveBafMinimumHours = bafRate?.WaiveMinimumHours == true;
             }
+            var waiveTicketMinimum = !isWatering && ticket.WaiveBafMinimumHours && ticket.DispatchChargeType != "Per hour";
+            ticket.TotalHours = waiveTicketMinimum
+                ? Math.Round(ticket.RawDurationHours.Value, 2)
+                : Math.Round(Math.Max(ticket.RawDurationHours.Value, 1m), 2);
             ApplyDiscount(ticket, discount, isWateringOverride: isWatering);
             ticket.Status = MsapConstants.DispatchTicketStatus.ForBilling;
             return null;
@@ -206,6 +209,15 @@ namespace IBS.Services.MSAP
             return ComputePackageShare(packageAmount, activeEntries.Count, index);
         }
 
+        public static decimal GetBafBillableHours(DispatchTicket ticket)
+        {
+            var billableHours = ticket.TotalHours > 0m ? ticket.TotalHours : (ticket.RawDurationHours ?? 0m);
+            var dispatchHours = Math.Max(Math.Round(billableHours, 2), 1m);
+            return ticket.WaiveBafMinimumHours && ticket.RawDurationHours is > 0m
+                ? Math.Round(ticket.RawDurationHours.Value, 2)
+                : dispatchHours;
+        }
+
         public static void ApplyDiscount(DispatchTicket ticket, decimal discount, bool discountOnTariff = true, bool discountOnBaf = true, bool? isWateringOverride = null)
         {
             if (discount is < 0 or > 100)
@@ -214,9 +226,7 @@ namespace IBS.Services.MSAP
             }
             var billableHours = ticket.TotalHours > 0m ? ticket.TotalHours : (ticket.RawDurationHours ?? 0m);
             var dispatchHours = Math.Max(Math.Round(billableHours, 2), 1m);
-            var bafHours = ticket.WaiveBafMinimumHours && ticket.RawDurationHours is > 0m
-                ? Math.Round(ticket.RawDurationHours.Value, 2)
-                : dispatchHours;
+            var bafHours = GetBafBillableHours(ticket);
             var isWatering = isWateringOverride ?? IsWatering(ticket);
             var quantity = isWatering && ticket.Tons is > 0m
                 ? ticket.Tons.Value

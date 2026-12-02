@@ -54,4 +54,17 @@ context.ticket = {
 assert.equal(charges().basicGross, 100, 'Duration below 1.00 must enforce 1-hour minimum.');
 assert.equal(charges().bafGross, 50, 'BAF per-hour below 1.00 must enforce 1-hour minimum.');
 
-console.log('PASS: IBS-164 billing-preparation.js 2-decimal duration precedence, fallback, and 1-hour minimum verified.');
+// Waived BAF minimum hours (e.g., Petrotrade @ Chevron: 0.33h BAF with flat Per move Basic)
+context.ticket = {
+    dispatchRate: 37000,
+    bafRate: 12817,
+    duration: 0.33,
+    actualHours: 0.3333,
+    dispatchChargeType: 'Per move',
+    bafChargeType: 'Per hour',
+    waiveBafMinimumHours: true
+};
+assert.equal(charges().basicGross, 37000, 'Per-move Basic must stay flat when BAF minimum is waived.');
+assert.equal(charges().bafGross, 4229.61, 'Waived BAF minimum must use exact 2-decimal fractional hours (0.33 x 12817 = 4229.61).');
+
+console.log('PASS: IBS-164 billing-preparation.js 2-decimal duration precedence, fallback, 1-hour minimum, and waived BAF minimum verified.');

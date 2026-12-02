@@ -80,6 +80,10 @@ namespace IBS.Models.MSAP.ViewModels
 
         public decimal EffectiveHours { get; set; }
 
+        public decimal BafEffectiveHours { get; set; }
+
+        public bool WaiveBafMinimumHours { get; set; }
+
         [Required]
         public string DispatchChargeType { get; set; } = "Per hour";
 

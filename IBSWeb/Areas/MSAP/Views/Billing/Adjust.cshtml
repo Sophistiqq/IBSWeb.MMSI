@@ -258,12 +258,15 @@
                                     var ticket = Model.Tickets[i];
                                     <tr class="js-adjust-ticket-row"
                                         data-effective-hours="@ticket.EffectiveHours.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        data-baf-effective-hours="@ticket.BafEffectiveHours.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                         data-is-subcon="@ticket.IsSubcon.ToString().ToLowerInvariant()"
                                         data-subcon-cost="@(ticket.SubconCost?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")">
                                         <td>
                                             <input type="hidden" asp-for="Tickets[i].DispatchTicketId" />
                                             <input type="hidden" asp-for="Tickets[i].DispatchNumber" />
                                             <input type="hidden" asp-for="Tickets[i].EffectiveHours" />
+                                            <input type="hidden" asp-for="Tickets[i].BafEffectiveHours" />
+                                            <input type="hidden" asp-for="Tickets[i].WaiveBafMinimumHours" />
                                             <input type="hidden" asp-for="Tickets[i].IsSubcon" />
                                             <input type="hidden" asp-for="Tickets[i].SubconCost" />
                                             <strong>@ticket.DispatchNumber</strong>
@@ -560,6 +563,8 @@
 
                 const rows = Array.from(document.querySelectorAll('.js-adjust-ticket-row')).map(function (tr) {
                     const hours = Math.max(parseFloat(tr.dataset.effectiveHours) || 1, 1);
+                    const rawBafHours = parseFloat(tr.dataset.bafEffectiveHours);
+                    const bafHours = !Number.isNaN(rawBafHours) && rawBafHours > 0 ? rawBafHours : hours;
                     const basicBasis = tr.querySelector('.js-adjust-basic-basis').value;
                     const basicRate = Math.max(0, parseFloat(tr.querySelector('.js-adjust-basic-rate').value) || 0);
                     const bafBasis = tr.querySelector('.js-adjust-baf-basis').value;
@@ -569,7 +574,7 @@
                     return {
                         tr,
                         basicGross: round2(basicRate * (basicBasis === 'Per hour' ? hours : 1)),
-                        bafGross: round2(bafRate * (bafBasis === 'Per hour' ? hours : 1)),
+                        bafGross: round2(bafRate * (bafBasis === 'Per hour' ? bafHours : 1)),
                         eligible: !isSubcon || includeSubcon,
                         isSubcon,
                         subconCost: Number.isNaN(subconCost) ? null : subconCost

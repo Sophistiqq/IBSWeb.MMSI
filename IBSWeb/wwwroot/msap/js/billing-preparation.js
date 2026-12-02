@@ -250,8 +250,11 @@ $(function () {
         const bafFactor = $('#DiscountOnBaf').is(':checked') ? (1 - pct / 100) : 1;
         const billableHours = ticket.duration ?? ticket.actualHours;
         const hours = Math.max(roundMoney(Number(billableHours)), 1);
+        const bafHours = ticket.waiveBafMinimumHours && Number(ticket.actualHours) > 0
+            ? roundMoney(Number(ticket.actualHours))
+            : hours;
         const basicGross = Number(ticket.dispatchRate) * (ticket.dispatchChargeType === 'Per hour' ? hours : 1);
-        const bafGross = Number(ticket.bafRate) * (ticket.bafChargeType === 'Per hour' ? hours : 1);
+        const bafGross = Number(ticket.bafRate) * (ticket.bafChargeType === 'Per hour' ? bafHours : 1);
         return {
             basicGross: roundMoney(basicGross), bafGross: roundMoney(bafGross),
             basic: roundMoney(basicGross * tariffFactor), baf: roundMoney(bafGross * bafFactor)

@@ -20,8 +20,10 @@
     var isWatering = MsapConstants.IsWateringService(serviceNumber);
     var isNewTicket = !Model.DispatchTicketId.HasValue;
     var hasInitialImage = !string.IsNullOrEmpty(Model.ImageSignedUrl);
+    var waiveMinHours = (savedTicket != null && savedTicket.WaiveBafMinimumHours && savedTicket.DispatchChargeType != "Per hour")
+        || (savedTicket == null && ViewData["WaiveBafMinimumHours"] is true);
 }
-<form asp-controller="DispatchTicket" asp-action="@(editing ? "EditTicket" : "Create")" method="post" enctype="multipart/form-data" class="ui-stack cos-ticket-entry-form" id="@(readOnly ? "cosActualTicketDetails" : "cosActualTicketForm")" data-is-new-ticket="@(isNewTicket ? "true" : "false")" data-is-editing="@(editing ? "true" : "false")" data-is-readonly="@(readOnly ? "true" : "false")" data-image-required="@(imageRequired ? "true" : "false")" data-has-initial-image="@(hasInitialImage ? "true" : "false")" onsubmit="@(readOnly ? "return false;" : null)">
+<form asp-controller="DispatchTicket" asp-action="@(editing ? "EditTicket" : "Create")" method="post" enctype="multipart/form-data" class="ui-stack cos-ticket-entry-form" id="@(readOnly ? "cosActualTicketDetails" : "cosActualTicketForm")" data-is-new-ticket="@(isNewTicket ? "true" : "false")" data-is-editing="@(editing ? "true" : "false")" data-is-readonly="@(readOnly ? "true" : "false")" data-image-required="@(imageRequired ? "true" : "false")" data-has-initial-image="@(hasInitialImage ? "true" : "false")" data-waive-min-hours="@(waiveMinHours ? "true" : "false")" onsubmit="@(readOnly ? "return false;" : null)">
     <input name="inlineEntry" type="hidden" value="true" />
     <input asp-for="DispatchTicketId" type="hidden" />
     <input asp-for="CustomerOrderSlipId" type="hidden" />
@@ -192,7 +194,7 @@
     <div class="cos-duration-preview" aria-live="polite">
         <div class="ui-field"><span class="ui-caption ui-muted">Actual duration</span><output class="ui-value" id="cosActualDuration">@(readOnly ? $"{savedTicket?.RawDurationMinutes} min · {savedTicket?.RawDurationHours:0.00} hours" : "Enter actual times")</output></div>
         <div class="ui-field"><span class="ui-caption ui-muted">Billable duration</span><output class="ui-value" id="cosBillableDuration">@(readOnly ? $"{savedTicket?.TotalHours:0.00} hours" : "Enter actual times")</output></div>
-        <p class="ui-caption ui-muted">Hourly charges use a one-hour minimum. SBMA uses actual service time.</p>
+        <p class="ui-caption ui-muted">@(waiveMinHours ? "BAF uses exact service hours (no 1-hour minimum). SBMA uses actual service time." : "Hourly charges use a one-hour minimum. SBMA uses actual service time.")</p>
     </div>
     @if (savedTicket != null)
     {
