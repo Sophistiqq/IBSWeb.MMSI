@@ -138,3 +138,73 @@
     --ui-state-accent: #398459;
     --ui-state-ink: color-mix(in srgb, #246b43 45%, var(--ui-ink));
 }
+
+
+/* Weekly Fuel Price Due Banner & Modal */
+.fuel-due-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    padding: 0.75rem 1rem !important;
+    border-left: 4px solid var(--status-warning, #d97706);
+}
+.fuel-due-banner-main {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    flex: 1 1 20rem;
+}
+.fuel-due-banner-icon {
+    font-size: 1.5rem;
+    color: var(--status-warning, #d97706);
+    flex-shrink: 0;
+}
+.fuel-due-banner-title {
+    display: block;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--on-surface);
+}
+.fuel-due-banner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.fuel-modal-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    margin-bottom: 1rem;
+    border-radius: var(--ui-radius, 8px);
+    background: var(--surface-container-low, #f8fafc);
+    border: 1px solid var(--outline-variant, #e2e8f0);
+}
+.fuel-modal-summary strong {
+    display: block;
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+}
+.fuel-modal-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+@media (max-width: 575px) {
+    .fuel-modal-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .fuel-due-banner-actions {
+        width: 100%;
+    }
+    .fuel-due-banner-actions > * {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+}

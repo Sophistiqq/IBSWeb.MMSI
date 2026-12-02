@@ -230,7 +230,7 @@
 
 .rate-combined-inputs {
     display: grid;
-    grid-template-columns: minmax(9.5rem, 1fr) minmax(8rem, 1fr);
+    grid-template-columns: minmax(9rem, 1fr) minmax(7rem, 1fr) minmax(4.8rem, 5.5rem);
     gap: var(--ui-space-2);
     align-items: center;
 }
@@ -271,4 +271,287 @@
     padding: var(--ui-space-2);
     border-bottom: 1px solid var(--outline-variant, #e2e8f0);
     text-align: left;
+}
+
+
+/* Compact Laptop-First Weekly Fuel Price Review Screen */
+.fuel-review-page {
+    padding: 0.75rem 1rem 4.5rem;
+}
+.fuel-review-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    max-width: 100%;
+    min-width: 0;
+}
+.fuel-review-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+.fuel-review-title-group {
+    min-width: 0;
+}
+.fuel-review-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.15rem;
+}
+.fuel-review-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+.fuel-review-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.fuel-btn-compact {
+    min-height: 2.1rem !important;
+    padding: 0.3rem 0.8rem !important;
+    font-size: 0.85rem !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+.fuel-btn-compact .material-symbols-outlined {
+    font-size: 1.05rem;
+}
+.fuel-control-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+    padding: 0.65rem 0.9rem !important;
+}
+.fuel-control-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.6rem;
+    flex: 1 1 34rem;
+}
+.fuel-control-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 8.5rem;
+}
+.fuel-control-field--remarks {
+    flex: 1 1 12rem;
+    min-width: 10rem;
+}
+.fuel-control-field--btn {
+    min-width: auto;
+}
+.fuel-input-compact {
+    height: 2.1rem !important;
+    padding: 0.25rem 0.55rem !important;
+    font-size: 0.875rem !important;
+}
+.fuel-input-num {
+    width: 7.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.fuel-kpi-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.fuel-kpi-chip {
+    display: flex;
+    flex-direction: column;
+    padding: 0.3rem 0.65rem;
+    border-radius: var(--ui-radius, 8px);
+    background: var(--surface-container-low, #f8fafc);
+    border: 1px solid var(--outline-variant, #e2e8f0);
+    min-width: 6.2rem;
+}
+.fuel-kpi-chip strong {
+    font-size: 0.92rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+}
+.fuel-impact-strip {
+    padding: 0.55rem 0.85rem !important;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    font-size: 0.85rem;
+}
+.fuel-impact-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+.fuel-impact-line .material-symbols-outlined {
+    font-size: 1.15rem;
+    color: var(--status-warning, #d97706);
+    flex-shrink: 0;
+    margin-top: 0.1rem;
+}
+.fuel-impact-details summary {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    cursor: pointer;
+    list-style: none;
+}
+.fuel-impact-details summary .material-symbols-outlined {
+    font-size: 1.1rem;
+}
+.fuel-impact-table-wrap {
+    margin-top: 0.5rem;
+    max-height: 11rem;
+    overflow: auto;
+}
+.fuel-table-panel {
+    padding: 0.65rem 0.85rem !important;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+}
+.fuel-table-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.fuel-table-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 1 1 20rem;
+}
+.fuel-table-filters input[type="search"] {
+    max-width: 18rem;
+    flex: 1 1 12rem;
+}
+.fuel-kind-pills {
+    display: inline-flex;
+    border: 1px solid var(--outline-variant, #cbd5e1);
+    border-radius: var(--ui-radius, 8px);
+    overflow: hidden;
+}
+.fuel-pill {
+    border: 0;
+    background: var(--surface-container-lowest, #fff);
+    color: var(--on-surface);
+    padding: 0.25rem 0.7rem;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.fuel-pill + .fuel-pill {
+    border-left: 1px solid var(--outline-variant, #cbd5e1);
+}
+.fuel-pill.active {
+    background: var(--on-surface);
+    color: var(--surface-container-lowest);
+}
+.fuel-table-scroll {
+    max-height: calc(100vh - 18.5rem);
+    min-height: 12rem;
+    overflow: auto;
+    border: 1px solid var(--outline-variant, #e2e8f0);
+    border-radius: var(--ui-radius, 8px);
+}
+.fuel-compact-table {
+    margin: 0;
+    font-size: 0.85rem;
+    width: 100%;
+}
+.fuel-compact-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface-container, #f1f5f9);
+}
+.fuel-compact-table :is(th, td) {
+    padding: 0.35rem 0.55rem !important;
+    vertical-align: middle;
+}
+.fuel-row-sub {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--on-surface-variant, #64748b);
+    line-height: 1.2;
+}
+.fuel-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.fuel-delta-neg {
+    color: #15803d;
+    font-weight: 600;
+}
+.fuel-delta-pos {
+    color: #b45309;
+    font-weight: 600;
+}
+.fuel-rate-input {
+    width: 7.4rem;
+    height: 1.9rem !important;
+    padding: 0.15rem 0.45rem !important;
+    text-align: right;
+    font-size: 0.85rem !important;
+    font-variant-numeric: tabular-nums;
+    margin-left: auto;
+}
+.fuel-row-excluded {
+    opacity: 0.52;
+}
+.fuel-row-edited > td:first-child {
+    border-left: 3px solid var(--rate-change-color, #b77900);
+}
+.fuel-row-edited .fuel-rate-input {
+    background: var(--rate-change-bg, #fef9c3);
+}
+.fuel-sticky-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.65rem 0.9rem;
+    background: var(--surface-container-lowest, #fff);
+    border: 1px solid var(--outline-variant, #cbd5e1);
+    border-radius: var(--ui-radius, 8px);
+    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06);
+}
+.fuel-footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+@media (max-width: 767px) {
+    .fuel-review-page {
+        padding: 0.5rem 0.5rem 5rem;
+    }
+    .fuel-table-scroll {
+        max-height: none;
+    }
+    .fuel-control-fields {
+        flex: 1 1 100%;
+    }
+    .fuel-footer-actions {
+        width: 100%;
+        justify-content: flex-end;
+    }
 }

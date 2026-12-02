@@ -32,7 +32,11 @@ namespace IBS.Services.MSAP
             }
             if (kind == RateTableKind.Tariff)
             {
-                headers = [.. headers, "VesselType"];
+                headers = [.. headers, "VesselType", "FuelFactorLiters"];
+            }
+            else
+            {
+                headers = [.. headers, "FuelFactorLiters"];
             }
             for (int column = 0; column < headers.Length; column++)
             {
@@ -61,11 +65,21 @@ namespace IBS.Services.MSAP
                     if (kind == RateTableKind.Tariff)
                     {
                         sheet.Cells[row, 15].Value = FormatWorkbookVesselType(rate.VesselType);
+                        sheet.Cells[row, 16].Value = rate.FuelFactorLiters;
+                    }
+                    else
+                    {
+                        sheet.Cells[row, 15].Value = rate.FuelFactorLiters;
                     }
                 }
                 else if (kind == RateTableKind.Tariff)
                 {
                     sheet.Cells[row, 11].Value = FormatWorkbookVesselType(rate.VesselType);
+                    sheet.Cells[row, 12].Value = rate.FuelFactorLiters;
+                }
+                else
+                {
+                    sheet.Cells[row, 11].Value = rate.FuelFactorLiters;
                 }
             }
             sheet.Cells[1, 1, 1, headers.Length].Style.Font.Bold = true;
@@ -214,6 +228,7 @@ namespace IBS.Services.MSAP
             headers.TryGetValue("ServiceCode", out var svcCodeCol);
             headers.TryGetValue("Service", out var svcNameCol);
             headers.TryGetValue("VesselType", out var vesselTypeCol);
+            headers.TryGetValue("FuelFactorLiters", out var fuelFactorCol);
 
             if ((custCodeCol == 0 && custNameCol == 0)
                 || (portCodeCol == 0 && portNameCol == 0)
@@ -236,6 +251,8 @@ namespace IBS.Services.MSAP
                 var svcCode = svcCodeCol > 0 ? sheet.Cells[r, svcCodeCol].Text.Trim() : "";
                 var svcName = svcNameCol > 0 ? sheet.Cells[r, svcNameCol].Text.Trim() : "";
                 var rawVesselType = vesselTypeCol > 0 ? sheet.Cells[r, vesselTypeCol].Text.Trim() : "";
+                var rawFuelFactor = fuelFactorCol > 0 ? sheet.Cells[r, fuelFactorCol].Value : null;
+                var rawFuelFactorText = fuelFactorCol > 0 ? sheet.Cells[r, fuelFactorCol].Text.Trim() : "";
                 var rawDate = sheet.Cells[r, dateCol].Value;
                 var rawAmount = sheet.Cells[r, amountCol].Value;
 
@@ -277,6 +294,18 @@ namespace IBS.Services.MSAP
                     }
                 }
 
+                decimal? fuelFactor = null;
+                if (rawFuelFactor != null && !string.IsNullOrEmpty(rawFuelFactorText))
+                {
+                    if (!TryParseDecimal(rawFuelFactor, rawFuelFactorText, out var parsedFactor)
+                        || parsedFactor < 0m || parsedFactor > 100000m || decimal.Round(parsedFactor, 2) != parsedFactor)
+                    {
+                        errors.Add($"Excel row {r}: FuelFactorLiters must be between 0 and 100,000 with at most 2 decimal places.");
+                        continue;
+                    }
+                    fuelFactor = parsedFactor > 0m ? parsedFactor : null;
+                }
+
                 rows.Add(new RateUploadRowViewModel
                 {
                     RowNumber = r,
@@ -289,6 +318,7 @@ namespace IBS.Services.MSAP
                     ServiceCode = svcCode,
                     ServiceName = svcName,
                     VesselType = normalizedVesselType,
+                    FuelFactorLiters = fuelFactor,
                     EffectiveDate = effectiveDate,
                     Amount = amount,
                     Selected = true

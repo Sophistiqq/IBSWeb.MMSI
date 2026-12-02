@@ -77,6 +77,10 @@ namespace IBS.Services.MSAP
                     model.RateUploadReviews = await _dbContext.MsapRateUploads.AsNoTracking()
                         .CountAsync(upload => upload.Company == MsapConstants.Company_MMSI && upload.SubmittedAt != null && upload.ApprovedAt == null, ct);
                 }
+                if (model.CanManageRates || model.CanApproveRates)
+                {
+                    model.FuelBanner = await RateUploadService.GetFuelBannerAsync(_dbContext, ct);
+                }
                 var bills = _dbContext.MsapBillings.AsNoTracking()
                     .Where(b => b.Company == MsapConstants.Company_MMSI && b.CanceledDate == null && b.VoidedDate == null);
                 if (model.CanApproveSchedule)

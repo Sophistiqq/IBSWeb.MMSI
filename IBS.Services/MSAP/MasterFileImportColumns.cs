@@ -11,7 +11,7 @@ namespace IBS.Services.MSAP
             string[] columns = kind switch
             {
                 "bankacct" => ["CODE|Bank account code", "BANK|Bank", "BANKNAME|Branch", "ACCOUNTNO|Account number", "ACCOUNTNAM|Account name"],
-                "tariff" => ["DATE|Effective date", "CUSTNO|Customer code", "PORT|Port code", "TERMINAL|Port-terminal code", "SERVICE|Service code", "DISPATCH|Tariff amount", "BAF|Final BAF amount", "TYPE|Vessel type"],
+                "tariff" => ["DATE|Effective date", "CUSTNO|Customer code", "PORT|Port code", "TERMINAL|Port-terminal code", "SERVICE|Service code", "DISPATCH|Tariff amount", "BAF|Final BAF amount", "TYPE|Vessel type", "TARIFFFUELFACTOR|Tariff fuel factor (L)", "BAFFUELFACTOR|BAF fuel factor (L)"],
                 "customer" => ["NUMBER|Customer code", "NAME|Customer name", "ADDRESS|Address", "ZIP|ZIP code", "TIN|TIN", "BUSINESS|Business style", "TERMS|Payment term days", "VATTYPE|VAT type", "WHT|Withholding tax (2307)", "WVAT|Withholding VAT (2306)", "COSDISCOUNT|Default COS discount (%)", "ACTIVE|Active"],
                 "principal" => ["AGENT|Customer code", "NUMBER|Principal code", "NAME|Principal name", "ADDRESS|Address", "TIN|TIN", "BUSINESS|Business style", "TERMS|Payment term days", "VATABLE|VAT registered", "ACTIVE|Active"],
                 "tugmaster" => ["EMPNO|Captain code", "NAME|Captain name", "ACTIVE|Active"],
@@ -93,6 +93,8 @@ namespace IBS.Services.MSAP
                 "AGENT" or "CUSTNO" => "Use the service customer master code, preserving leading zeros.",
                 "DISPATCH" or "BAF" => "Supply a nonnegative amount with at most four decimal places.\nBlank is missing; 0 is explicit.\nImported amounts are staged for rate approval.",
                 "TYPE" when kind == "tariff" => "Optional vessel type: L/LOCAL, F/FOREIGN, or blank for generic.",
+                "TARIFFFUELFACTOR" => "Optional liters factor (0–100,000) if Dispatch rate auto-adjusts on Weekly Fuel Price updates. Leave blank for standard fixed Dispatch rates.",
+                "BAFFUELFACTOR" => "Optional liters factor (0–100,000, e.g. 350, 310, 525) if BAF rate auto-adjusts on Weekly Fuel Price updates. Leave blank to exclude.",
                 "DATE" => "Effective date in yyyy-MM-dd format.\nDo not replace historical dates merely to clear validation.",
                 "RECID" => "Optional legacy source ID for traceability.\nNever substitute this for a business code or current database ID.",
                 _ => "Confirm this master value.\nKeep business codes as text and preserve leading zeros."

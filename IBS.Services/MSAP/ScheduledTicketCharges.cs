@@ -313,6 +313,24 @@ namespace IBS.Services.MSAP
             return serviceDate.AddDays(-daysSinceTuesday);
         }
 
+        public static bool HasValidBafCoverage(BafRate? bafRate, DateOnly serviceDate, bool requireApproved = false)
+        {
+            if (bafRate == null || bafRate.AsOfDate > serviceDate)
+            {
+                return false;
+            }
+            if (requireApproved && !bafRate.ApprovedAt.HasValue)
+            {
+                return false;
+            }
+            // Explicit 0.00 BAF rates without a fuel factor stay active across weeks without requiring Tuesday renewal.
+            if (bafRate.Amount == 0m && bafRate.FuelFactorLiters is not > 0m)
+            {
+                return true;
+            }
+            return bafRate.AsOfDate >= BafCycleStart(serviceDate);
+        }
+
         public static decimal? ManualTariffForServiceDate(DispatchTicket ticket, VesselScheduleServiceEntry entry, TariffRate? rate)
         {
             // Missing-match manual amounts follow approved table rates; explicit and unknown legacy exceptions stay fixed.
@@ -323,9 +341,8 @@ namespace IBS.Services.MSAP
 
         private static decimal? ManualBafForServiceDate(DispatchTicket ticket, VesselSchedule schedule, VesselScheduleServiceEntry entry, BafRate? bafRate)
         {
-            // Approved weekly table BAF supersedes manual BAF, including non-recurring exceptions.
-            if (ticket.DateLeft.HasValue && bafRate?.ApprovedAt != null
-                && bafRate.AsOfDate >= BafCycleStart(ticket.DateLeft.Value) && bafRate.AsOfDate <= ticket.DateLeft.Value)
+            // Approved weekly table BAF (or ongoing 0.00 BAF) supersedes manual BAF, including non-recurring exceptions.
+            if (ticket.DateLeft.HasValue && HasValidBafCoverage(bafRate, ticket.DateLeft.Value, requireApproved: true))
             {
                 return null;
             }
@@ -392,8 +409,7 @@ namespace IBS.Services.MSAP
             {
                 return $"No valid BAF rate applies on {ticket.DateLeft:dd MMM yyyy}. Check rate maintenance or the approved manual BAF.";
             }
-            if (!manualBaf.HasValue && (bafRate == null || !bafRate.ApprovedAt.HasValue
-                || bafRate.AsOfDate < BafCycleStart(ticket.DateLeft.Value)))
+            if (!manualBaf.HasValue && !HasValidBafCoverage(bafRate, ticket.DateLeft.Value, requireApproved: true))
             {
                 return $"Approve BAF coverage for the week beginning {BafCycleStart(ticket.DateLeft.Value):dd MMM yyyy} before calculating charges.";
             }

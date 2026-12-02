@@ -251,6 +251,11 @@ namespace IBS.DataAccess.MSAP.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("customer_id");
 
+                    b.Property<decimal?>("FuelFactorLiters")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("fuel_factor_liters");
+
                     b.Property<int>("PortId")
                         .HasColumnType("integer")
                         .HasColumnName("port_id");
@@ -1554,6 +1559,102 @@ namespace IBS.DataAccess.MSAP.Migrations
                         });
                 });
 
+            modelBuilder.Entity("IBS.Models.MSAP.FuelPriceAdjustment", b =>
+                {
+                    b.Property<Guid>("FuelPriceAdjustmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("fuel_price_adjustment_id");
+
+                    b.Property<int>("AffectedRowCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("affected_row_count");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("approved_by");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)")
+                        .HasColumnName("approved_by_user_id");
+
+                    b.Property<string>("Company")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("company");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<decimal>("CumulativePerLiter")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("cumulative_per_liter");
+
+                    b.Property<DateOnly>("EffectiveDate")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_date");
+
+                    b.Property<decimal>("PriceChangePerLiter")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("price_change_per_liter");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("remarks");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("RowsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("rows_json");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("FuelPriceAdjustmentId")
+                        .HasName("pk_mmsi_fuel_price_adjustments");
+
+                    b.HasIndex("Company", "ApprovedAt")
+                        .HasDatabaseName("ix_mmsi_fuel_price_adjustments_company_approved_at");
+
+                    b.HasIndex("Company", "EffectiveDate")
+                        .HasDatabaseName("ix_mmsi_fuel_price_adjustments_company_effective_date");
+
+                    b.ToTable("mmsi_fuel_price_adjustments", "msap");
+                });
+
             modelBuilder.Entity("IBS.Models.MSAP.MasterFile.BankAccount", b =>
                 {
                     b.Property<int>("BankAccountId")
@@ -2799,6 +2900,11 @@ namespace IBS.DataAccess.MSAP.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)")
                         .HasColumnName("dispatch_discount");
+
+                    b.Property<decimal?>("FuelFactorLiters")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("fuel_factor_liters");
 
                     b.Property<int>("PortId")
                         .HasColumnType("integer")

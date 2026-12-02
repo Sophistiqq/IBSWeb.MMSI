@@ -18,6 +18,7 @@ namespace IBS.Models.MSAP
         public int ServiceId { get; set; }
         public Service Service { get; set; } = null!;
         public decimal Amount { get; set; }
+        public decimal? FuelFactorLiters { get; set; }
         public string? ApprovedBy { get; set; }
         [Column(TypeName = "timestamp without time zone")]
         public DateTime? ApprovedAt { get; set; }

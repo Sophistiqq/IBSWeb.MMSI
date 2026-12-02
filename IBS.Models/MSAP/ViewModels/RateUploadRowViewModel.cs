@@ -36,9 +36,16 @@ namespace IBS.Models.MSAP.ViewModels
         public string? LegacySourceId { get; set; }
         public string? LegacyVesselType { get; set; }
         public string? VesselType { get; set; }
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+        public decimal? FuelFactorLiters { get; set; }
+        public decimal? StoredFuelFactorLiters { get; set; }
         public int? SourceScheduleId { get; set; }
         public int? SourceServiceEntryId { get; set; }
         public int? SourceRevision { get; set; }
-        public string Change => !ExistingRateId.HasValue ? "New" : StoredAmount == Amount ? "Unchanged" : "Changed";
+        public string Change => !ExistingRateId.HasValue
+            ? "New"
+            : StoredAmount == Amount && StoredFuelFactorLiters == FuelFactorLiters
+                ? "Unchanged"
+                : "Changed";
     }
 }

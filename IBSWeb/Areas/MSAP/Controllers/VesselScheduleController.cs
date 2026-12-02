@@ -714,11 +714,11 @@ namespace IBSWeb.Areas.MSAP.Controllers
             else
             {
                 var rate = await unitOfWork.BafTable.GetApplicableRateAsync(schedule.CustomerId.GetValueOrDefault(), schedule.TerminalId, entry.ServiceId, rateDate, ct);
-                if (rate == null || rate.AsOfDate < ScheduledTicketCharges.BafCycleStart(rateDate))
+                if (!ScheduledTicketCharges.HasValidBafCoverage(rate, rateDate))
                 {
                     return BadRequest(new { message = "No valid current-cycle BAF rate found in rate table to adopt." });
                 }
-                tableRate = rate.Amount;
+                tableRate = rate!.Amount;
             }
             await unitOfWork.ExecuteInTransactionAsync(async () =>
             {
@@ -859,7 +859,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
             var rate = await unitOfWork.TariffTable.GetApplicableRateAsync(customerId, terminalId, serviceId, asOfDate, ct, vesselType);
 
             var bafRate = await unitOfWork.BafTable.GetApplicableRateAsync(customerId, terminalId, serviceId, asOfDate, ct);
-            if (bafRate?.AsOfDate < ScheduledTicketCharges.BafCycleStart(asOfDate))
+            if (!ScheduledTicketCharges.HasValidBafCoverage(bafRate, asOfDate))
             {
                 bafRate = null;
             }

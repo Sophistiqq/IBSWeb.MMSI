@@ -151,8 +151,8 @@ namespace IBS.Services.MSAP
                     Sources = sources.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, pair.Value.File, pair.Value.Rows })
                 }))));
                 var seenCodes = new HashSet<string>();
-                var seenBafAmounts = new Dictionary<(int CustomerId, int TerminalId, int ServiceId, DateOnly Date), decimal>();
-                var stagedRates = new List<(MasterFileImportCsv.Row Row, Customer Customer, Port Port, Terminal Terminal, Service Service, DateOnly Date, decimal Tariff, decimal Baf, string? VesselType)>();
+                var seenBafAmounts = new Dictionary<(int CustomerId, int TerminalId, int ServiceId, DateOnly Date), (decimal Amount, decimal? FuelFactor)>();
+                var stagedRates = new List<(MasterFileImportCsv.Row Row, Customer Customer, Port Port, Terminal Terminal, Service Service, DateOnly Date, decimal Tariff, decimal Baf, string? VesselType, decimal? TariffFuelFactor, decimal? BafFuelFactor)>();
                 foreach (string kind in MasterFileImportColumns.Kinds)
                 {
                     if (!sources.TryGetValue(kind, out var source))
@@ -195,13 +195,15 @@ namespace IBS.Services.MSAP
                                     }
                                     decimal tariff = ReadAmount(row, "DISPATCH");
                                     decimal baf = ReadAmount(row, "BAF");
+                                    decimal? tariffFuelFactor = ReadOptionalFuelFactor(row, "TARIFFFUELFACTOR");
+                                    decimal? bafFuelFactor = ReadOptionalFuelFactor(row, "BAFFUELFACTOR");
                                     var tariffValidationErrors = RateUploadService.ValidateRows([new RateUploadRowViewModel
                                     {
-                                        CustomerId = 1, PortId = 1, TerminalId = 1, ServiceId = 1, EffectiveDate = effectiveDate, Amount = tariff, VesselType = tariffVesselType
+                                        CustomerId = 1, PortId = 1, TerminalId = 1, ServiceId = 1, EffectiveDate = effectiveDate, Amount = tariff, VesselType = tariffVesselType, FuelFactorLiters = tariffFuelFactor
                                     }], RateTableKind.Tariff);
                                     var bafValidationErrors = RateUploadService.ValidateRows([new RateUploadRowViewModel
                                     {
-                                        CustomerId = 1, PortId = 1, TerminalId = 1, ServiceId = 1, EffectiveDate = effectiveDate, Amount = baf
+                                        CustomerId = 1, PortId = 1, TerminalId = 1, ServiceId = 1, EffectiveDate = effectiveDate, Amount = baf, FuelFactorLiters = bafFuelFactor
                                     }], RateTableKind.BAF);
                                     var errors = tariffValidationErrors.Concat(bafValidationErrors).ToList();
                                     if (errors.Count > 0)
@@ -209,11 +211,11 @@ namespace IBS.Services.MSAP
                                         throw new InvalidDataException(string.Join(" ", errors));
                                     }
                                     var bafKey = (rateCustomer.CustomerId, rateTerminal.TerminalId, rateService.ServiceId, effectiveDate);
-                                    if (seenBafAmounts.TryGetValue(bafKey, out var existingBaf) && existingBaf != baf)
+                                    if (seenBafAmounts.TryGetValue(bafKey, out var existingBaf) && (existingBaf.Amount != baf || existingBaf.FuelFactor != bafFuelFactor))
                                     {
-                                        throw new InvalidDataException("Conflicting BAF amounts for the same customer, terminal, service and date across vessel types.");
+                                        throw new InvalidDataException("Conflicting BAF amounts or fuel factors for the same customer, terminal, service and date across vessel types.");
                                     }
-                                    seenBafAmounts[bafKey] = baf;
+                                    seenBafAmounts[bafKey] = (baf, bafFuelFactor);
                                     var vesselTypeLabel = tariffVesselType ?? "ALL";
                                     item.Code = $"{customerCode}/{row.Text("TERMINAL")}/{serviceCode}/{effectiveDate:yyyy-MM-dd}/{vesselTypeLabel}";
                                     if (!seenCodes.Add("tariff|" + item.Code))
@@ -222,8 +224,10 @@ namespace IBS.Services.MSAP
                                     }
                                     item.Name = rateCustomer.CustomerName + " / " + rateService.ServiceName;
                                     item.Action = "Stage rates";
-                                    item.Changes = $"Tariff {tariff:N4} ({MsapConstants.FormatTariffVesselType(tariffVesselType)}); final BAF {baf:N4}. Two independent drafts; live rates remain unchanged until approval.";
-                                    stagedRates.Add((row, rateCustomer, ratePort, rateTerminal, rateService, effectiveDate, tariff, baf, tariffVesselType));
+                                    var tariffFuelNote = tariffFuelFactor.HasValue ? $", Fuel {tariffFuelFactor:N2} L" : "";
+                                    var bafFuelNote = bafFuelFactor.HasValue ? $" (Fuel {bafFuelFactor:N2} L)" : "";
+                                    item.Changes = $"Tariff {tariff:N4} ({MsapConstants.FormatTariffVesselType(tariffVesselType)}{tariffFuelNote}); final BAF {baf:N4}{bafFuelNote}. Two independent drafts; live rates remain unchanged until approval.";
+                                    stagedRates.Add((row, rateCustomer, ratePort, rateTerminal, rateService, effectiveDate, tariff, baf, tariffVesselType, tariffFuelFactor, bafFuelFactor));
                                     break;
                                 case "bankacct":
                                     item.Code = row.Required("CODE");
@@ -404,7 +408,8 @@ namespace IBS.Services.MSAP
                     {
                         RowNumber = index + 1, CustomerId = entry.Customer.CustomerId, PortId = entry.Port.PortId,
                         TerminalId = entry.Terminal.TerminalId, ServiceId = entry.Service.ServiceId,
-                        VesselType = entry.VesselType, EffectiveDate = entry.Date, Amount = entry.Tariff
+                        VesselType = entry.VesselType, FuelFactorLiters = entry.TariffFuelFactor,
+                        EffectiveDate = entry.Date, Amount = entry.Tariff
                     }).ToList();
                     var bafStageRows = stagedRates
                         .GroupBy(entry => (entry.Customer.CustomerId, entry.Terminal.TerminalId, entry.Service.ServiceId, entry.Date))
@@ -415,6 +420,7 @@ namespace IBS.Services.MSAP
                             {
                                 RowNumber = index + 1, CustomerId = first.Customer.CustomerId, PortId = first.Port.PortId,
                                 TerminalId = first.Terminal.TerminalId, ServiceId = first.Service.ServiceId,
+                                FuelFactorLiters = first.BafFuelFactor,
                                 EffectiveDate = first.Date, Amount = first.Baf
                             };
                         }).ToList();
@@ -459,6 +465,22 @@ namespace IBS.Services.MSAP
                 throw new InvalidDataException($"{column} must be a decimal amount; blank is not zero.");
             }
             return amount;
+        }
+
+        private static decimal? ReadOptionalFuelFactor(MasterFileImportCsv.Row row, string column)
+        {
+            var raw = row.Text(column);
+            if (raw.Length == 0)
+            {
+                return null;
+            }
+            if (!decimal.TryParse(raw, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out var value)
+                || value < 0m || value > 100000m || decimal.Round(value, 2) != value)
+            {
+                throw new InvalidDataException($"{column} must be between 0 and 100,000 with at most two decimal places.");
+            }
+            return value > 0m ? value : null;
         }
 
         private static bool FlagOrExisting(MasterFileImportCsv.Row row, string column, bool? existing)

@@ -32,6 +32,7 @@ namespace IBS.Models.MSAP.ViewModels
         public string? DataError { get; set; }
         public string? ScheduleError { get; set; }
         public int RateUploadReviews { get; set; }
+        public FuelBannerViewModel? FuelBanner { get; set; }
         public int ScheduleReviews { get; set; }
         public int ScheduleReapprovals { get; set; }
         public List<VesselSchedule> ScheduleReviewItems { get; set; } = [];

@@ -157,6 +157,40 @@ else
                 <p class="ui-panel dashboard-notice ui-critical" role="alert">@Model.DataError</p>
             }
 
+            @if ((Model.CanManageRates || Model.CanApproveRates) && Model.FuelBanner is { ShowTuesdayBanner: true } fuel)
+            {
+                <section class="ui-panel ui-attention fuel-due-banner" role="region" aria-label="Weekly fuel price update due">
+                    <div class="fuel-due-banner-main">
+                        <span class="material-symbols-outlined fuel-due-banner-icon" aria-hidden="true">local_gas_station</span>
+                        <div>
+                            <strong class="fuel-due-banner-title">Weekly Fuel Price Update Due · Week of @fuel.DueTuesdayDate.ToString("ddd, dd MMM yyyy")</strong>
+                            <p class="ui-caption ui-muted mb-0">
+                                @(fuel.LastApprovedDate.HasValue
+                                    ? $"Last approved: {fuel.LastApprovedDate.Value:dd MMM yyyy} ({fuel.LastApprovedDelta:+0.00;-0.00;0.00}/L) · "
+                                    : "No weekly fuel entry recorded yet · ")
+                                Running cumulative: <strong>₱@fuel.CurrentCumulativePerLiter.ToString("N2")/L</strong> · @fuel.OptedInRateCount fuel-linked rate(s)
+                            </p>
+                        </div>
+                    </div>
+                    <div class="fuel-due-banner-actions">
+                        @if (fuel.ActiveDraftId.HasValue)
+                        {
+                            <a asp-controller="RateUpload" asp-action="FuelUpdate" asp-route-id="@fuel.ActiveDraftId.Value" class="modern-btn-secondary">
+                                <span class="material-symbols-outlined" aria-hidden="true">rate_review</span>
+                                Resume Draft (@fuel.ActiveDraftDate?.ToString("dd MMM"))
+                            </a>
+                        }
+                        @if (Model.CanManageRates)
+                        {
+                            <button type="button" class="modern-btn-primary" data-bs-toggle="modal" data-bs-target="#fuelPriceModal">
+                                <span class="material-symbols-outlined" aria-hidden="true">local_gas_station</span>
+                                Enter Fuel Price Change
+                            </button>
+                        }
+                    </div>
+                </section>
+            }
+
             <!-- TWO-COLUMN WORKSPACE: ACTION SIDEBAR + MAIN OPERATIONAL WORKSPACE -->
             <div class="dashboard-layout-grid">
                 <!-- LEFT COLUMN: ACTION SIDEBAR / NEXT ACTIONS -->
@@ -1038,5 +1072,9 @@ else
             });
 
         </script>
+    }
+    @if (Model.CanManageRates && Model.FuelBanner != null)
+    {
+        <partial name="_FuelPriceModal" model="Model.FuelBanner" />
     }
 }

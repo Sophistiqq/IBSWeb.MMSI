@@ -28,6 +28,9 @@ namespace IBS.Models.MSAP.ViewModels
         public DateOnly? TariffBaselineDate { get; set; }
         public decimal? TariffStoredAmount { get; set; }
         public string? TariffStoredAmountText => TariffStoredAmount?.ToString(CultureInfo.InvariantCulture);
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+        public decimal? TariffFuelFactorLiters { get; set; }
+        public decimal? TariffStoredFuelFactorLiters { get; set; }
 
         public DateOnly BafEffectiveDate { get; set; }
         [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
@@ -38,6 +41,9 @@ namespace IBS.Models.MSAP.ViewModels
         public DateOnly? BafBaselineDate { get; set; }
         public decimal? BafStoredAmount { get; set; }
         public string? BafStoredAmountText => BafStoredAmount?.ToString(CultureInfo.InvariantCulture);
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+        public decimal? BafFuelFactorLiters { get; set; }
+        public decimal? BafStoredFuelFactorLiters { get; set; }
 
         public int? SourceScheduleId { get; set; }
         public int? SourceServiceEntryId { get; set; }

@@ -105,7 +105,7 @@ namespace IBS.Services.MSAP
                     {
                         BafRate? rate = await _work.BafTable.GetApplicableRateAsync(schedule.CustomerId.GetValueOrDefault(), schedule.TerminalId, entry.ServiceId, plannedDate, ct);
                         tableRate = rate?.Amount;
-                        eligible = rate == null || rate.AsOfDate < ScheduledTicketCharges.BafCycleStart(plannedDate) || rate.Amount == amount;
+                        eligible = !ScheduledTicketCharges.HasValidBafCoverage(rate, plannedDate) || rate!.Amount == amount;
                     }
 
                     if (!amount.HasValue && tableRate.HasValue && (kind == RateTableKind.BAF ? tableRate >= 0 : tableRate > 0))
@@ -212,7 +212,7 @@ namespace IBS.Services.MSAP
             else
             {
                 BafRate? baf = await _work.BafTable.GetApplicableRateAsync(row.CustomerId, row.TerminalId, row.ServiceId, plannedDate, ct);
-                applicableAmount = baf != null && baf.AsOfDate >= ScheduledTicketCharges.BafCycleStart(plannedDate) ? baf.Amount : null;
+                applicableAmount = ScheduledTicketCharges.HasValidBafCoverage(baf, plannedDate) ? baf!.Amount : null;
             }
             if (applicableAmount.HasValue && applicableAmount != row.Amount)
             {

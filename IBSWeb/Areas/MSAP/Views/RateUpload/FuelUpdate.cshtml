@@ -1,0 +1,256 @@
+@model FuelPriceAdjustmentViewModel
+@{
+    var adj = Model.Adjustment;
+    var isApproved = adj.ApprovedAt.HasValue;
+    var isEditable = Model.CanEdit;
+    var isRevision = Model.IsRevisionMode;
+    ViewData["Title"] = isRevision
+        ? $"Adjust weekly fuel update ({adj.EffectiveDate:dd MMM yyyy})"
+        : isApproved
+            ? $"Weekly fuel update ({adj.EffectiveDate:dd MMM yyyy})"
+            : $"Review weekly fuel update ({adj.EffectiveDate:dd MMM yyyy})";
+    ViewData["IsFullWidth"] = true;
+}
+<link rel="stylesheet" href="~/msap/css/workflow-ui.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/msap/css/rate-maintenance.css" asp-append-version="true" />
+
+<div class="modern-layout app-ui fuel-review-page"
+     id="fuelReviewApp"
+     data-id="@adj.FuelPriceAdjustmentId"
+     data-editable="@isEditable.ToString().ToLowerInvariant()"
+     data-revision="@isRevision.ToString().ToLowerInvariant()"
+     data-approved="@isApproved.ToString().ToLowerInvariant()"
+     data-prior-cumulative="@Model.PriorCumulativePerLiter.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+     data-recalc-url="@Url.Action("RecalculateFuelUpdate", "RateUpload", new { area = "MSAP" })"
+     data-save-url="@Url.Action("SaveFuelDraft", "RateUpload", new { area = "MSAP" })"
+     data-approve-url="@Url.Action("ApproveFuelUpdate", "RateUpload", new { area = "MSAP" })"
+     data-view-url="@Url.Action("FuelUpdate", "RateUpload", new { area = "MSAP", id = adj.FuelPriceAdjustmentId })">
+    <main class="fuel-review-shell">
+        @Html.AntiForgeryToken()
+
+        <!-- COMPACT HEADER BAR -->
+        <header class="fuel-review-header">
+            <div class="fuel-review-title-group">
+                <nav aria-label="Breadcrumb">
+                    <ol class="ui-breadcrumb mb-0">
+                        <li><a asp-controller="Home" asp-action="Index">MSAP</a></li>
+                        <li><a asp-controller="RateUpload" asp-action="Index">Rate updates</a></li>
+                        <li aria-current="page">Weekly fuel</li>
+                    </ol>
+                </nav>
+                <div class="fuel-review-title-row">
+                    <h1 class="fuel-review-title" data-page-header>Weekly Fuel Price Update</h1>
+                    <span class="modern-badge-sm @(isRevision ? "status-pending" : isApproved ? "status-completed" : "status-open")">
+                        @(isRevision ? $"Adjusting Rev {adj.Revision}" : adj.Status)
+                    </span>
+                    <span class="ui-caption ui-muted fuel-review-meta-inline">
+                        @(isApproved
+                            ? $"Approved by {adj.ApprovedBy} · {adj.ApprovedAt!.Value:dd MMM yyyy HH:mm}"
+                            : $"Prepared by {adj.CreatedBy} · {adj.CreatedAt:dd MMM yyyy HH:mm}")
+                    </span>
+                </div>
+            </div>
+            <div class="fuel-review-header-actions">
+                @if (isApproved && !isRevision && ViewData["CanApproveFuel"] is true)
+                {
+                    <a asp-action="FuelUpdate" asp-route-id="@adj.FuelPriceAdjustmentId" asp-route-revise="true" class="modern-btn-primary fuel-btn-compact">
+                        <span class="material-symbols-outlined" aria-hidden="true">edit</span> Adjust / Correct
+                    </a>
+                }
+                <a asp-action="Index" class="modern-btn-secondary fuel-btn-compact" data-ui-back>Back</a>
+            </div>
+        </header>
+
+        <!-- SINGLE-ROW MIDWAY ADJUSTMENT & SUMMARY BAR -->
+        <section class="ui-panel fuel-control-bar" aria-label="Fuel adjustment parameters">
+            <div class="fuel-control-fields">
+                <div class="fuel-control-field">
+                    <label class="ui-caption ui-muted" for="fuelReviewDate">Effective Date</label>
+                    <input id="fuelReviewDate" type="date" class="modern-input fuel-input-compact" value="@adj.EffectiveDate.ToString("yyyy-MM-dd")" min="1900-01-01" max="9998-12-31" @(isEditable ? "" : "readonly") />
+                </div>
+                <div class="fuel-control-field">
+                    <label class="ui-caption ui-muted" for="fuelReviewDelta">Fuel Change (₱/L)</label>
+                    <input id="fuelReviewDelta" type="number" step="0.01" min="-500" max="500" class="modern-input fuel-input-compact fuel-input-num" value="@adj.PriceChangePerLiter.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" @(isEditable ? "" : "readonly") />
+                </div>
+                <div class="fuel-control-field fuel-control-field--remarks">
+                    <label class="ui-caption ui-muted" for="fuelReviewRemarks">Reference / Remarks</label>
+                    <input id="fuelReviewRemarks" type="text" maxlength="500" class="modern-input fuel-input-compact" value="@adj.Remarks" placeholder="Optional advisory reference" @(isEditable ? "" : "readonly") />
+                </div>
+                @if (isEditable)
+                {
+                    <div class="fuel-control-field fuel-control-field--btn">
+                        <label class="ui-caption ui-muted" aria-hidden="true">&nbsp;</label>
+                        <button type="button" id="fuelRecalcBtn" class="modern-btn-secondary fuel-btn-compact" title="Recalculate all rows from pre-update baseline using the new date / fuel change">
+                            <span class="material-symbols-outlined" aria-hidden="true">calculate</span> Recalculate
+                        </button>
+                    </div>
+                }
+            </div>
+            <div class="fuel-kpi-chips">
+                <div class="fuel-kpi-chip">
+                    <span class="ui-caption ui-muted">Cumulative</span>
+                    <strong id="fuelCumulativeChip">₱@adj.CumulativePerLiter.ToString("N2")/L</strong>
+                </div>
+                <div class="fuel-kpi-chip">
+                    <span class="ui-caption ui-muted">Selected</span>
+                    <strong id="fuelSelectedChip">@Model.Rows.Count(r => r.Selected) / @Model.Rows.Count</strong>
+                </div>
+                <div class="fuel-kpi-chip">
+                    <span class="ui-caption ui-muted">BAF / Tariff</span>
+                    <strong id="fuelBreakdownChip">@Model.Rows.Count(r => r.RateKind == RateTableKind.BAF) / @Model.Rows.Count(r => r.RateKind == RateTableKind.Tariff)</strong>
+                </div>
+            </div>
+        </section>
+
+        <!-- TICKET IMPACT WARNINGS (COMPACT) -->
+        @if (Model.BilledTicketImpactCount > 0 || Model.AffectedUnbilledTickets.Count > 0)
+        {
+            <section class="ui-panel ui-attention fuel-impact-strip" aria-label="Ticket impact notice">
+                @if (Model.BilledTicketImpactCount > 0)
+                {
+                    <div class="fuel-impact-line">
+                        <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+                        <div>
+                            <strong>@Model.BilledTicketImpactCount already-billed / prepared-billing ticket(s)</strong> fall on or after @adj.EffectiveDate.ToString("dd MMM yyyy")
+                            (@string.Join(", ", Model.BilledTicketSample)@(Model.BilledTicketImpactCount > Model.BilledTicketSample.Count ? ", …" : "")).
+                            <span class="ui-caption ui-muted">Existing prepared bills stay unchanged; use Adjust Billing if a posted bill needs correction.</span>
+                        </div>
+                    </div>
+                }
+                @if (Model.AffectedUnbilledTickets.Count > 0)
+                {
+                    <details class="fuel-impact-details" @(isApproved && !isRevision ? "open" : "")>
+                        <summary>
+                            <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+                            <strong>@Model.AffectedUnbilledTickets.Count unbilled ticket(s)</strong> on/after @adj.EffectiveDate.ToString("dd MMM yyyy")
+                            <span class="ui-caption ui-muted">— @(isApproved && !isRevision ? "Eligible open jobs were auto-recalculated; click to review details." : "Will be automatically recalculated upon approval.")</span>
+                        </summary>
+                        <div class="fuel-impact-table-wrap">
+                            <table class="modern-table fuel-compact-table ui-table">
+                                <thead>
+                                    <tr>
+                                        <th>COS / Ticket</th>
+                                        <th class="text-end">Saved BAF</th>
+                                        <th class="text-end">Proposed BAF</th>
+                                        <th class="text-end">Saved Basic</th>
+                                        <th class="text-end">Proposed Basic</th>
+                                        <th class="text-center">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var ticket in Model.AffectedUnbilledTickets)
+                                    {
+                                        <tr>
+                                            <td><strong>@ticket.CosNumber</strong> / @ticket.TicketNumber</td>
+                                            <td class="text-end">@(ticket.HasSavedCharges ? ticket.SavedBafRate.ToString("N2") : "Pending")</td>
+                                            <td class="text-end">@ticket.ProposedBafRate.ToString("N2")</td>
+                                            <td class="text-end">@(ticket.HasSavedCharges ? ticket.SavedTariffRate.ToString("N2") : "Pending")</td>
+                                            <td class="text-end">@ticket.ProposedTariffRate.ToString("N2")</td>
+                                            <td class="text-center">
+                                                @if (Model.CanReviewTickets)
+                                                {
+                                                    <a asp-controller="CustomerOrderSlip" asp-action="Details" asp-route-id="@ticket.CustomerOrderSlipId" asp-route-dispatchTicketId="@ticket.DispatchTicketId">Review</a>
+                                                }
+                                                else
+                                                {
+                                                    <span class="ui-caption ui-muted">Ops review</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                }
+            </section>
+        }
+
+        <!-- COMPACT TABLE PANEL (MAXIMIZED FOR LAPTOP VIEWPORT) -->
+        <section class="ui-panel fuel-table-panel">
+            <div class="fuel-table-toolbar">
+                <div class="fuel-table-filters">
+                    <input id="fuelSearchInput" type="search" class="modern-input fuel-input-compact" placeholder="Filter customer, terminal, service…" />
+                    <div class="fuel-kind-pills" role="group" aria-label="Rate type filter">
+                        <button type="button" class="fuel-pill active" data-fuel-kind="all">All</button>
+                        <button type="button" class="fuel-pill" data-fuel-kind="BAF">BAF</button>
+                        <button type="button" class="fuel-pill" data-fuel-kind="Tariff">Tariff</button>
+                    </div>
+                </div>
+                <span id="fuelFilterCount" class="ui-caption ui-muted"></span>
+            </div>
+
+            <div class="fuel-table-scroll">
+                <table class="modern-table fuel-compact-table ui-table">
+                    <thead>
+                        <tr>
+                            <th scope="col" class="text-center" style="width: 2.5rem;">
+                                @if (isEditable)
+                                {
+                                    <input id="fuelSelectAll" type="checkbox" aria-label="Select all visible rows" />
+                                }
+                                else
+                                {
+                                    <span>Inc</span>
+                                }
+                            </th>
+                            <th scope="col" style="width: 4.5rem;">Type</th>
+                            <th scope="col">Customer · Terminal · Service</th>
+                            <th scope="col" class="text-end" style="width: 7.5rem;">Baseline</th>
+                            <th scope="col" class="text-end" style="width: 5.5rem;">Factor (L)</th>
+                            <th scope="col" class="text-end" style="width: 6.75rem;">Change</th>
+                            <th scope="col" class="text-end" style="width: 8.5rem;">New Rate (₱)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fuelReviewBody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- STICKY BOTTOM ACTION BAR -->
+        @if (isEditable)
+        {
+            <footer class="fuel-sticky-footer">
+                <div class="fuel-footer-summary">
+                    <span id="fuelFooterSummary" class="ui-caption"></span>
+                    @if (isRevision)
+                    {
+                        <span class="ui-caption ui-muted">· Revisions recalculate from pre-update baseline and update existing @adj.EffectiveDate.ToString("dd MMM yyyy") rates in-place.</span>
+                    }
+                </div>
+                <div class="fuel-footer-actions">
+                    @if (isRevision)
+                    {
+                        <a asp-action="FuelUpdate" asp-route-id="@adj.FuelPriceAdjustmentId" class="modern-btn-secondary fuel-btn-compact">Cancel Revision</a>
+                    }
+                    else
+                    {
+                        <button type="button" id="fuelSaveDraftBtn" class="modern-btn-secondary fuel-btn-compact">Save Draft</button>
+                    }
+                    @if (Model.CanApprove)
+                    {
+                        <button type="button" id="fuelApproveBtn" class="modern-btn-primary fuel-btn-compact">
+                            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                            @(isRevision ? "Approve Revision" : "Approve & Activate Rates")
+                        </button>
+                    }
+                </div>
+            </footer>
+        }
+    </main>
+</div>
+
+<script type="application/json" id="fuelReviewData">@Json.Serialize(new
+{
+    id = adj.FuelPriceAdjustmentId,
+    effectiveDate = adj.EffectiveDate.ToString("yyyy-MM-dd"),
+    priceChangePerLiter = adj.PriceChangePerLiter,
+    cumulativePerLiter = adj.CumulativePerLiter,
+    priorCumulativePerLiter = Model.PriorCumulativePerLiter,
+    remarks = adj.Remarks,
+    rows = Model.Rows
+})</script>
+
+@section Scripts {
+    <script src="~/msap/js/fuel-price-update.js" asp-append-version="true"></script>
+}

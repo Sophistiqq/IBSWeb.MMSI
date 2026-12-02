@@ -31,6 +31,8 @@ namespace IBSWeb.Areas.MSAP.Controllers
             var (items, totalCount) = await _rates.GetPagedAsync(awaitingReview, page, pageSize, ct);
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
             ViewData["CanUpload"] = await _access.HasAccessAsync(UserId, ProcedureEnum.ManageRates);
+            ViewData["CanApprove"] = await _access.HasAccessAsync(UserId, ProcedureEnum.ApproveRateUpload);
+            ViewData["FuelBanner"] = await _rates.GetFuelBannerAsync(ct, includeHistory: true);
             ViewData["AwaitingReview"] = awaitingReview;
             ViewData["Page"] = Math.Clamp(page, 1, totalPages);
             ViewData["TotalPages"] = totalPages;
@@ -346,6 +348,134 @@ namespace IBSWeb.Areas.MSAP.Controllers
                 TempData["error"] = "The update could not be approved. Refresh and try again.";
             }
             return RedirectToAction(nameof(Details), new { id });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequireAccess(ProcedureEnum.ManageRates)]
+        public async Task<IActionResult> CreateFuelDraft([FromBody] FuelPriceCreateDraftRequest request, CancellationToken ct)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(new { message = "Enter a valid effective date and fuel change per liter." });
+            }
+
+            try
+            {
+                var result = await _rates.CreateFuelDraftAsync(request, UserId, ct);
+                if (!result.IsSuccess)
+                {
+                    return BadRequest(new { message = result.Message });
+                }
+
+                return Json(new
+                {
+                    success = true,
+                    id = result.Data,
+                    url = Url.Action(nameof(FuelUpdate), new { id = result.Data })
+                });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Could not prepare weekly fuel draft");
+                return StatusCode(500, new { message = "Could not prepare the weekly fuel preview. Try again." });
+            }
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> FuelUpdate(Guid id, bool revise = false, CancellationToken ct = default)
+        {
+            var canEdit = await _access.HasAccessAsync(UserId, ProcedureEnum.ManageRates);
+            var canApprove = await _access.HasAccessAsync(UserId, ProcedureEnum.ApproveRateUpload);
+            var canReviewTickets = await _access.HasAccessAsync(UserId, ProcedureEnum.EditDispatchTicket);
+
+            var model = await _rates.GetFuelAdjustmentAsync(id, revise, canEdit, canApprove, canReviewTickets, ct);
+            if (model == null)
+            {
+                return NotFound();
+            }
+
+            ViewData["CanApproveFuel"] = canApprove;
+            return View(model);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequireAccess(ProcedureEnum.ManageRates)]
+        public async Task<IActionResult> RecalculateFuelUpdate([FromBody] FuelPriceReviewActionRequest request, CancellationToken ct)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(new { message = "Check the effective date and fuel change per liter." });
+            }
+
+            var canApprove = await _access.HasAccessAsync(UserId, ProcedureEnum.ApproveRateUpload);
+            var result = await _rates.RecalculateFuelReviewAsync(request, UserId, canApprove, ct);
+            if (!result.IsSuccess)
+            {
+                return BadRequest(new { message = result.Message });
+            }
+
+            var data = result.Data!;
+            return Json(new
+            {
+                success = true,
+                effectiveDate = data.Adjustment.EffectiveDate.ToString("yyyy-MM-dd"),
+                priceChangePerLiter = data.Adjustment.PriceChangePerLiter,
+                cumulativePerLiter = data.Adjustment.CumulativePerLiter,
+                rows = data.Rows
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequireAccess(ProcedureEnum.ManageRates)]
+        [RequestSizeLimit(8 * 1024 * 1024)]
+        public async Task<IActionResult> SaveFuelDraft([FromBody] FuelPriceReviewActionRequest request, CancellationToken ct)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(new { message = "Check the entered values before saving." });
+            }
+
+            var result = await _rates.SaveFuelDraftEditsAsync(request, UserId, ct);
+            return result.IsSuccess
+                ? Json(new { success = true, message = result.Message })
+                : BadRequest(new { message = result.Message });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequireAccess(ProcedureEnum.ApproveRateUpload)]
+        [RequestSizeLimit(8 * 1024 * 1024)]
+        public async Task<IActionResult> ApproveFuelUpdate([FromBody] FuelPriceReviewActionRequest request, CancellationToken ct)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(new { message = "Check the entered values before approving." });
+            }
+
+            try
+            {
+                var result = await _rates.ApproveFuelAdjustmentAsync(request, UserId, ct);
+                if (!result.IsSuccess)
+                {
+                    return BadRequest(new { message = result.Message });
+                }
+
+                TempData["success"] = result.Message;
+                return Json(new
+                {
+                    success = true,
+                    message = result.Message,
+                    url = Url.Action(nameof(FuelUpdate), new { id = request.Id })
+                });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Could not approve weekly fuel update {Id}", request.Id);
+                return StatusCode(500, new { message = "The weekly fuel update could not be approved. Try again." });
+            }
         }
 
         private async Task<IActionResult> SaveAsync(Guid id, bool refresh, int[] selectedRows, CancellationToken ct)
