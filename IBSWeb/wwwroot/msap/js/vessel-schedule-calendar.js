@@ -61,12 +61,51 @@
         }));
     }
 
+    const FILTER_STORAGE_KEY = 'msap_vessel_schedule_filters';
+    const FILTER_KEY_MAP = {
+        month: 'month',
+        date: 'date',
+        enddate: 'endDate',
+        portid: 'portId',
+        terminalid: 'terminalId',
+        search: 'search',
+        status: 'status',
+        view: 'view',
+        triage: 'triage'
+    };
+
+    function persistBoardFilters(href, clearIfEmpty = false) {
+        try {
+            const url = new URL(href, window.location.origin);
+            let hasAnyParam = false;
+            const saved = {};
+            for (const [rawKey, rawValue] of url.searchParams.entries()) {
+                const canonical = FILTER_KEY_MAP[rawKey.toLowerCase()];
+                if (!canonical) continue;
+                hasAnyParam = true;
+                const val = (rawValue || '').trim();
+                if (!val) continue;
+                if (canonical === 'view' && val.toLowerCase() === 'calendar') continue;
+                if (canonical === 'triage' && val.toLowerCase() === 'all') continue;
+                saved[canonical] = val;
+            }
+            if (Object.keys(saved).length > 0) {
+                sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(saved));
+            } else if (clearIfEmpty || hasAnyParam) {
+                sessionStorage.removeItem(FILTER_STORAGE_KEY);
+            }
+        } catch {}
+    }
+
+    persistBoardFilters(window.location.href);
+
     function syncUrlParam(key, value) {
         try {
             const url = new URL(window.location.href);
             if (value) url.searchParams.set(key, value);
             else url.searchParams.delete(key);
             window.history.replaceState(null, '', url.toString());
+            persistBoardFilters(url.toString(), true);
         } catch {}
     }
 
@@ -737,6 +776,7 @@
             url.searchParams.set('date', s);
             if (s === e) url.searchParams.delete('endDate');
             else url.searchParams.set('endDate', e);
+            persistBoardFilters(url.toString(), true);
             modal.close('apply');
             window.location.assign(url.toString());
         }

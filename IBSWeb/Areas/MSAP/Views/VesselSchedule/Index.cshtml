@@ -91,6 +91,55 @@
         triage = Model.Triage
     });
 }
+<script>
+    (function () {
+        try {
+            var params = new URLSearchParams(window.location.search);
+            var lowerKeys = ['month', 'date', 'enddate', 'portid', 'terminalid', 'search', 'status', 'view', 'triage'];
+            for (var pair of params.entries()) {
+                if (lowerKeys.indexOf(pair[0].toLowerCase()) !== -1) return;
+            }
+            var raw = sessionStorage.getItem('msap_vessel_schedule_filters');
+            if (!raw) return;
+            var saved = JSON.parse(raw);
+            if (!saved || typeof saved !== 'object') {
+                sessionStorage.removeItem('msap_vessel_schedule_filters');
+                return;
+            }
+            var isValidIsoDate = function (v) {
+                if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+                var parts = v.split('-').map(Number);
+                if (parts[0] < 1900 || parts[0] > 9998) return false;
+                var dt = new Date(parts[0], parts[1] - 1, parts[2]);
+                return dt.getFullYear() === parts[0] && dt.getMonth() === parts[1] - 1 && dt.getDate() === parts[2];
+            };
+            var url = new URL(window.location.href);
+            var added = false;
+            var setIfValid = function (k, ok) {
+                if (ok) {
+                    url.searchParams.set(k, saved[k]);
+                    added = true;
+                }
+            };
+            setIfValid('month', typeof saved.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(saved.month) && Number(saved.month.slice(0, 4)) >= 1900 && Number(saved.month.slice(0, 4)) <= 9998);
+            setIfValid('date', isValidIsoDate(saved.date));
+            setIfValid('endDate', isValidIsoDate(saved.endDate));
+            setIfValid('portId', typeof saved.portId === 'string' && /^[1-9]\d*$/.test(saved.portId));
+            setIfValid('terminalId', typeof saved.terminalId === 'string' && /^[1-9]\d*$/.test(saved.terminalId));
+            setIfValid('search', typeof saved.search === 'string' && saved.search.trim().length > 0 && saved.search.length <= 120);
+            setIfValid('status', typeof saved.status === 'string' && saved.status.trim().length > 0 && saved.status.length <= 50);
+            setIfValid('view', saved.view === 'tugboats' || saved.view === 'list');
+            setIfValid('triage', ['overlaps', 'needs-tugs', 'pending-review', 'missing-tickets'].indexOf(saved.triage) !== -1);
+            if (!added) {
+                sessionStorage.removeItem('msap_vessel_schedule_filters');
+                return;
+            }
+            if (url.toString() !== window.location.href) {
+                window.location.replace(url.toString());
+            }
+        } catch {}
+    })();
+</script>
 <link rel="stylesheet" href="~/msap/css/vessel-schedule.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/msap/css/vessel-calendar.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/msap/css/workflow-ui.css" asp-append-version="true" />
