@@ -61,19 +61,12 @@ namespace Checks.MSAP
             Check(BillingBookEntries.Create(bill, DateTime.Now, "Name", "id").VatExemptSales == 1120m, "Exempt sales were classified as zero rated.");
             bill.Principal = new Principal { PrincipalName = "Principal", TIN = "Principal TIN", Address = "Principal address" };
             Check(BillingBookEntries.Create(bill, DateTime.Now, "Name", "id").SoldTo == "Principal", "Principal billing used the customer as billed party.");
-            ticket.TimeArrived = new TimeOnly(8, 0, 2);
-            second.TimeLeft = new TimeOnly(9, 0); second.TimeArrived = new TimeOnly(9, 0, 2);
-            Check(SbmaShareCalculator.Allocate([ticket, second]).Values.Sum() == 5.83m, "SBMA per-tug rounding residual was lost.");
-            var tiny = Enumerable.Range(1, 5).Select(id => new DispatchTicket
-            {
-                DispatchTicketId = id, CustomerOrderSlipId = 2, TugBoatId = 2,
-                DateLeft = date, DateArrived = date, TimeLeft = new TimeOnly(8, 0),
-                TimeArrived = new TimeOnly(8, 0).Add(TimeSpan.FromTicks(id == 5 ? 1 : 34700)),
-                ExpectedServiceEntry = entry
-            }).ToList();
-            Dictionary<int, decimal> tinyShares = SbmaShareCalculator.Allocate(tiny);
-            Check(tinyShares.Values.All(x => x >= 0m) && tinyShares.Values.Sum() == 0.02m,
-                "Fractional ticket rounding produced a negative residual or lost the COS/tug total.");
+            ticket.TimeArrived = new TimeOnly(9, 40); // 100 min = 1.6667h -> 1.67h -> 1.67 * 60 * 87.5 = 8767.50
+            second.TimeLeft = new TimeOnly(9, 0); second.TimeArrived = new TimeOnly(9, 45); // 45 min = 0.75h -> 3937.50 (no 1-hr floor)
+            Check(SbmaShareCalculator.Calculate(ticket, true) == 8767.50m && SbmaShareCalculator.Calculate(second, true) == 3937.50m,
+                "SBMA share must match Finance Excel formula (rounded 2-dec actual hours x 60 x 87.50, no 1-hr minimum).");
+            Check(SbmaShareCalculator.Allocate([ticket, second]).Values.Sum() == 12705.00m,
+                "SBMA per-tug allocation total did not match sum of Excel-rounded shares.");
             using var db = new IBS.DataAccess.MSAP.Data.MsapDbContext(
                 new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<IBS.DataAccess.MSAP.Data.MsapDbContext>()
                     .UseNpgsql("Host=localhost;Database=unused;Username=unused").Options);

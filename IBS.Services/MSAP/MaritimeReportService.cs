@@ -588,7 +588,7 @@ namespace IBS.Services.MSAP
                 [25] = "NET OF VAT when allocated EWT is nonzero and the billing is vatable; otherwise zero.",
                 [26] = "Receipt EWT allocated to each bill using its rounded settlement, then to its tickets by charges after discounts (Basic and/or BAF). Includes tickets outside the report period; equal ticket shares if all charges are zero. Rounded to cents with remainder distributed.",
                 [27] = "Receipt amount allocated to each bill using its rounded net settlement, then to its tickets by charges after discounts (Basic and/or BAF). Includes tickets outside the report period; equal ticket shares if all charges are zero. Rounded to cents with remainder distributed.",
-                [28] = "Saved SBMA share: actual service minutes x 87.50 when SBMA is enabled, rounded and allocated per COS/tugboat. Uses actual time, not minimum billable hours.",
+                [28] = "Saved SBMA share: (actual hours rounded to 2 decimals x 60) x 87.50 when SBMA is enabled. Uses actual time, not minimum billable hours.",
                 [29] = "Currently zero in this export.",
                 [30] = "Saved agency incentive amount allocated to this ticket.",
                 [31] = "Saved agent commission amount allocated to this ticket.",

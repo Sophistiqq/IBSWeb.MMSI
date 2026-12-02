@@ -49,7 +49,12 @@ namespace IBS.Services.MSAP
             }
             long ticks = (ticket.DateArrived.Value.ToDateTime(ticket.TimeArrived.Value)
                 - ticket.DateLeft.Value.ToDateTime(ticket.TimeLeft.Value)).Ticks;
-            return ticks <= 0 ? 0m : ticks / (decimal)TimeSpan.TicksPerMinute * 87.5m;
+            if (ticks <= 0)
+            {
+                return 0m;
+            }
+            var roundedHours = Math.Round(ticks / (decimal)TimeSpan.TicksPerHour, 2, MidpointRounding.AwayFromZero);
+            return roundedHours * 60m * 87.5m;
         }
     }
 }

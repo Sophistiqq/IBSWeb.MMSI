@@ -67,7 +67,7 @@ namespace Checks.MSAP
                 $"IBS-164: expected 2-decimal TotalHours billing (203.00 / 101.50), got {twoDecimalTicket.DispatchBillingAmount} / {twoDecimalTicket.BAFBillingAmount}.");
 
             var sbma = SbmaShareCalculator.Calculate(twoDecimalTicket, true);
-            Check(sbma == 122m * 87.5m, $"IBS-164: SBMA share must stay exact minutes x 87.50 (10675.00), got {sbma}.");
+            Check(sbma == 2.03m * 60m * 87.5m, $"SBMA share must use 2-decimal rounded actual hours x 60 x 87.50 (10657.50), got {sbma}.");
 
             var minHourTicket = new DispatchTicket
             {
