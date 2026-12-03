@@ -245,21 +245,23 @@
             </section>
         </form>
         <!-- Right Column: Booking summary & sidebar cards -->
-        <aside class="schedule-summary-sidebar" aria-label="Booking summary and review checklist">
+        <aside class="schedule-summary-sidebar schedule-form-summary" aria-label="Booking summary and review checklist">
             <!-- Card 1: Booking summary -->
             <div class="schedule-summary-card ui-panel ui-stack">
                 <div class="schedule-summary-header">
                     <h3 class="schedule-card-title ui-section-title">Booking summary</h3>
                 </div>
-                <div class="schedule-summary-group">
-                    <div class="schedule-summary-label ui-caption ui-muted">SERVICE LOCATION</div>
-                    <div class="schedule-summary-value-lg ui-value" id="summaryLocation">Select port / terminal</div>
-                    <small class="ui-caption ui-muted" id="summaryIoc">@(terminalIocMap.GetValueOrDefault(Model.TerminalId) ? "IOC" : "Non-IOC")</small>
-                </div>
-                <div class="schedule-summary-group">
-                    <div class="schedule-summary-label ui-caption ui-muted">PLANNED WINDOW</div>
-                    <div class="schedule-summary-value-lg ui-value" id="summaryDate">@Model.PlannedStart.ToString("dd MMM yyyy")</div>
-                    <div class="schedule-summary-subvalue ui-body ui-muted" id="summaryTime">@Model.PlannedStart.ToString("HH:mm") – @Model.PlannedEnd.ToString("HH:mm") · Philippine time</div>
+                <div class="schedule-summary-meta">
+                    <div class="schedule-summary-group">
+                        <div class="schedule-summary-label ui-caption ui-muted">SERVICE LOCATION</div>
+                        <div class="schedule-summary-value-lg ui-value" id="summaryLocation">Select port / terminal</div>
+                        <small class="ui-caption ui-muted" id="summaryIoc">@(terminalIocMap.GetValueOrDefault(Model.TerminalId) ? "IOC" : "Non-IOC")</small>
+                    </div>
+                    <div class="schedule-summary-group">
+                        <div class="schedule-summary-label ui-caption ui-muted">PLANNED WINDOW</div>
+                        <div class="schedule-summary-value-lg ui-value" id="summaryDate">@Model.PlannedStart.ToString("dd MMM yyyy")</div>
+                        <div class="schedule-summary-subvalue ui-body ui-muted" id="summaryTime">@Model.PlannedStart.ToString("HH:mm") – @Model.PlannedEnd.ToString("HH:mm") · Philippine time</div>
+                    </div>
                 </div>
                 <hr class="schedule-panel-divider" />
                 <div class="schedule-metrics-list">
@@ -283,7 +285,7 @@
             </div>
 
             <!-- Card 2: Before you save -->
-            <div class="schedule-summary-card ui-panel ui-stack">
+            <div class="schedule-summary-card schedule-guidance-card ui-panel ui-stack">
                 <h3 class="schedule-card-title ui-section-title">Before you save</h3>
                 <ul class="schedule-guidance-list ui-body ui-muted">
                     <li>Check the tugboats and service types.</li>

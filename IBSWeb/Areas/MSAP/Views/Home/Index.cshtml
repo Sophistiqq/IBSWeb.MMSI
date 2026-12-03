@@ -74,6 +74,15 @@ else
                 <nav aria-label="Breadcrumb"><ol class="ui-breadcrumb"><li>MSAP</li><li aria-current="page">Dashboard</li></ol></nav>
                 <h1 class="ui-page-title" data-page-header>Maritime Dashboard</h1>
                 <div class="ui-page-action dashboard-actions ui-actions">
+                    <button type="button"
+                            id="dashboard-actions-toggle"
+                            class="modern-btn-secondary ui-button dashboard-actions-trigger @(totalActionCount > 0 ? "has-pending" : "")"
+                            aria-expanded="false"
+                            aria-controls="dashboard-actions-drawer">
+                        <span class="material-symbols-outlined" aria-hidden="true">checklist</span>
+                        <span>Next Actions</span>
+                        <span class="dashboard-actions-trigger-badge">@totalActionCount</span>
+                    </button>
                     @if (Model.CanCreateSchedule)
                     {
                         <a asp-controller="VesselSchedule" asp-action="Create" asp-route-date="@dateValue" class="modern-btn-primary ui-button ui-button--primary">
@@ -193,12 +202,19 @@ else
 
             <!-- TWO-COLUMN WORKSPACE: ACTION SIDEBAR + MAIN OPERATIONAL WORKSPACE -->
             <div class="dashboard-layout-grid">
-                <!-- LEFT COLUMN: ACTION SIDEBAR / NEXT ACTIONS -->
-                <aside class="dashboard-sidebar ui-stack" aria-labelledby="sidebar-actions-heading">
-                    <div class="dashboard-sidebar-header">
-                        <h2 id="sidebar-actions-heading" class="dashboard-sidebar-title">Next Actions</h2>
-                        <span class="dashboard-sidebar-badge">@totalActionCount</span>
-                    </div>
+                <!-- LEFT COLUMN: ACTION SIDEBAR / NEXT ACTIONS (Drawer on <= 1180px) -->
+                <aside id="dashboard-actions-drawer" class="dashboard-sidebar" aria-labelledby="sidebar-actions-heading">
+                    <div class="dashboard-sidebar-scroller">
+                        <div class="dashboard-sidebar-sheet">
+                            <div class="dashboard-sidebar-header">
+                                <div class="dashboard-sidebar-title-group">
+                                    <h2 id="sidebar-actions-heading" class="dashboard-sidebar-title">Next Actions</h2>
+                                    <span class="dashboard-sidebar-badge">@totalActionCount</span>
+                                </div>
+                                <button type="button" id="dashboard-actions-close" class="dashboard-sidebar-close" aria-label="Close Next Actions" autofocus>
+                                    <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                                </button>
+                            </div>
 
                     <!-- Redesigned Segmented Filter Tabs -->
                     <div class="dashboard-filter-tabs" role="tablist" aria-label="Action categories">
@@ -471,6 +487,8 @@ else
                             <p>No pending actions in this category.</p>
                         </div>
                     </div>
+                        </div>
+                    </div>
                 </aside>
 
                 <!-- RIGHT COLUMN: MAIN WORKSPACE (OPERATIONS, FINANCE, TOOLS) -->
@@ -487,7 +505,7 @@ else
                         }
                         else
                         {
-                            <div class="dashboard-stats">
+                            <div class="dashboard-stats dashboard-stats--ops">
                                 <article class="ui-panel dashboard-stat">
                                     <h3>Scheduled today</h3>
                                     <strong>@Model.ScheduleCount</strong>
@@ -1004,6 +1022,152 @@ else
                         activeHoverCard.hidePopover();
                     }
                     activeHoverCard = null;
+                }
+
+                // Responsive Next Actions Drawer (<= 1180px) that acts as a sticky sidebar on widescreens (> 1180px)
+                var drawer = document.getElementById('dashboard-actions-drawer');
+                var openDrawerBtn = document.getElementById('dashboard-actions-toggle');
+                var closeDrawerBtn = document.getElementById('dashboard-actions-close');
+                var drawerScroller = drawer ? drawer.querySelector('.dashboard-sidebar-scroller') : null;
+                var drawerSheet = drawer ? drawer.querySelector('.dashboard-sidebar-sheet') : null;
+                var drawerQuery = window.matchMedia('(max-width: 1180px)');
+                var supportsPopover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
+                var drawerIsOpen = false;
+                var drawerHasEntered = false;
+                var inertTargets = [];
+
+                function setBackgroundInert(isInert) {
+                    if (isInert) {
+                        inertTargets = [];
+                        var workspace = document.querySelector('.dashboard-workspace');
+                        if (workspace) {
+                            Array.prototype.forEach.call(workspace.children, function (child) {
+                                if (!child.classList.contains('dashboard-layout-grid') && !child.classList.contains('dashboard-hover-card')) {
+                                    inertTargets.push(child);
+                                }
+                            });
+                        }
+                        var mainContent = document.querySelector('.dashboard-main-content');
+                        if (mainContent) inertTargets.push(mainContent);
+                        document.querySelectorAll('body > header, body > nav, body > footer').forEach(function (el) {
+                            inertTargets.push(el);
+                        });
+                        inertTargets.forEach(function (el) { el.inert = true; });
+                    } else {
+                        inertTargets.forEach(function (el) { el.inert = false; });
+                        inertTargets = [];
+                    }
+                }
+
+                function finalizeDrawerClose(restoreFocus) {
+                    if (!drawerIsOpen) return;
+                    drawerIsOpen = false;
+                    drawerHasEntered = false;
+                    closeActiveHover();
+                    if (supportsPopover && drawer.matches(':popover-open')) {
+                        drawer.hidePopover();
+                    }
+                    drawer.classList.remove('is-drawer-open');
+                    drawer.removeAttribute('aria-modal');
+                    setBackgroundInert(false);
+                    if (openDrawerBtn) {
+                        openDrawerBtn.setAttribute('aria-expanded', 'false');
+                        if (restoreFocus) openDrawerBtn.focus();
+                    }
+                }
+
+                async function openDrawer() {
+                    if (!drawer || !drawerScroller || !drawerQuery.matches || drawerIsOpen) return;
+                    drawerIsOpen = true;
+                    drawerHasEntered = false;
+                    drawer.setAttribute('aria-modal', 'true');
+                    if (supportsPopover) {
+                        if (!drawer.matches(':popover-open')) {
+                            drawer.showPopover();
+                        }
+                    } else {
+                        drawer.classList.add('is-drawer-open');
+                        if (closeDrawerBtn) closeDrawerBtn.focus({ preventScroll: true });
+                    }
+                    setBackgroundInert(true);
+                    if (openDrawerBtn) openDrawerBtn.setAttribute('aria-expanded', 'true');
+
+                    if (!CSS.supports('scroll-initial-target', 'nearest')) {
+                        drawerScroller.scrollTo({ left: drawerScroller.offsetWidth, behavior: 'instant' });
+                        await new Promise(function (resolve) {
+                            requestAnimationFrame(function () { requestAnimationFrame(resolve); });
+                        });
+                    }
+
+                    drawerScroller.scrollTo({ left: 0, behavior: 'auto' });
+                }
+
+                function closeDrawer() {
+                    if (!drawer || !drawerScroller || !drawerIsOpen) return;
+                    drawerHasEntered = true;
+                    closeActiveHover();
+                    drawerScroller.scrollTo({ left: drawerScroller.offsetWidth, behavior: 'auto' });
+                }
+
+                function syncDrawerMode() {
+                    if (!drawer) return;
+                    if (openDrawerBtn) {
+                        openDrawerBtn.hidden = !drawerQuery.matches;
+                    }
+                    if (drawerQuery.matches) {
+                        if (supportsPopover && !drawer.hasAttribute('popover')) {
+                            drawer.setAttribute('popover', 'manual');
+                        }
+                        drawer.setAttribute('role', 'dialog');
+                    } else {
+                        finalizeDrawerClose(false);
+                        drawer.removeAttribute('popover');
+                        drawer.removeAttribute('role');
+                        drawer.style.removeProperty('--drawer-backdrop');
+                    }
+                }
+
+                if (drawer && drawerScroller && drawerSheet && openDrawerBtn && closeDrawerBtn) {
+                    syncDrawerMode();
+                    drawerQuery.addEventListener('change', syncDrawerMode);
+
+                    openDrawerBtn.addEventListener('click', openDrawer);
+                    closeDrawerBtn.addEventListener('click', closeDrawer);
+
+                    drawer.addEventListener('click', function (event) {
+                        if (drawerIsOpen && !drawerSheet.contains(event.target)) {
+                            closeDrawer();
+                        }
+                    });
+
+                    document.addEventListener('keydown', function (event) {
+                        if (event.key === 'Escape' && drawerIsOpen) {
+                            closeDrawer();
+                        }
+                    });
+
+                    if (!CSS.supports('animation-timeline: scroll()')) {
+                        drawerScroller.addEventListener('scroll', function () {
+                            if (!drawerIsOpen || !drawerSheet.offsetWidth) return;
+                            var ratio = Math.max(0, Math.min(1, 1 - drawerScroller.scrollLeft / drawerSheet.offsetWidth));
+                            drawer.style.setProperty('--drawer-backdrop', String(ratio));
+                        }, { passive: true });
+                    }
+
+                    var visibleThreshold = Math.min(0.01, 1 / Math.max(window.innerWidth, 1));
+                    var drawerObserver = new IntersectionObserver(function (entries) {
+                        if (!drawerQuery.matches || !drawerIsOpen) return;
+                        var entry = entries[entries.length - 1];
+                        if (entry.intersectionRatio >= visibleThreshold) {
+                            drawerHasEntered = true;
+                            if (entry.intersectionRatio >= 0.99) {
+                                openDrawerBtn.setAttribute('aria-expanded', 'true');
+                            }
+                        } else if (drawerHasEntered) {
+                            finalizeDrawerClose(true);
+                        }
+                    }, { root: drawer, threshold: [visibleThreshold, 1] });
+                    drawerObserver.observe(drawerSheet);
                 }
 
                 var actionList = document.querySelector('.dashboard-action-list');

@@ -314,14 +314,14 @@
                     </table>
                 </div>
             </section>
-            <section class="ui-panel ui-stack" aria-label="Saved billing totals">
-                <h2 class="ui-section-title">@Model.MsapBillingNumber · @component amounts</h2>
+            <section class="ui-panel ui-stack billing-totals-section" aria-label="Saved billing totals">
                 @{
                     var discountChange = billingChanges.FirstOrDefault(c => c.Field == "DiscountAmount");
                     var discountMetaChanged = billingChanges.Any(c => c.Field.Contains("Discount", StringComparison.OrdinalIgnoreCase));
                     var dispatchChange = billingChanges.FirstOrDefault(c => c.Field == "DispatchAmount");
                     var bafChange = billingChanges.FirstOrDefault(c => c.Field == "BAFAmount");
                     var amountChange = billingChanges.FirstOrDefault(c => c.Field == "Amount");
+                    var hasDiscount = Model.Discount > 0 || Model.FlatDiscountTariff > 0 || Model.FlatDiscountBaf > 0 || discountMetaChanged;
                     var discountScopeLabel = (Model.DiscountOnTariff, Model.DiscountOnBaf) switch
                     {
                         (true, true) => "Total (Basic & BAF)",
@@ -333,42 +333,83 @@
                         ? "Flat"
                         : "Percentage";
                 }
-                <div class="billing-totals-row">
-                    <div class="billing-total-item @(discountMetaChanged ? "schedule-review-attention" : "")">
-                        <span class="ui-caption ui-muted"><strong>Discount · @discountModeLabel · @discountScopeLabel @(discountMetaChanged ? "(Overridden)" : "")</strong></span>
-                        <strong class="ui-body">@Model.Discount.ToString("N2")</strong>
-                        @if (discountChange != null)
+                <div class="billing-totals-header">
+                    <h2 class="ui-section-title mb-0">@Model.MsapBillingNumber · @component amounts</h2>
+                    <span class="ui-caption ui-muted">
+                        @(hasDiscount
+                            ? $"{discountModeLabel} discount · {discountScopeLabel}{(discountMetaChanged ? " (Overridden)" : "")}"
+                            : "No discount applied")
+                    </span>
+                </div>
+                <div class="billing-totals-grid">
+                    <div class="billing-totals-column">
+                        @if (!bafOnly)
                         {
-                            <small class="ui-caption">Revised from <strong>@discountChange.Before</strong></small>
+                            <div class="billing-total-item @(dispatchChange != null ? "schedule-review-attention" : "")">
+                                <div class="billing-total-label">
+                                    <span class="ui-body">@(hasDiscount ? "Basic after discount" : "Basic (Tariff)")</span>
+                                    @if (dispatchChange != null)
+                                    {
+                                        <small class="ui-caption">Revised from <strong>@dispatchChange.Before</strong></small>
+                                    }
+                                </div>
+                                <strong class="billing-total-value ui-body">₱@Model.DispatchAmount.ToString("N2")</strong>
+                            </div>
+                        }
+                        @if (!basicOnly)
+                        {
+                            <div class="billing-total-item @(bafChange != null ? "schedule-review-attention" : "")">
+                                <div class="billing-total-label">
+                                    <span class="ui-body">@(hasDiscount ? "BAF after discount" : "BAF")</span>
+                                    @if (bafChange != null)
+                                    {
+                                        <small class="ui-caption">Revised from <strong>@bafChange.Before</strong></small>
+                                    }
+                                </div>
+                                <strong class="billing-total-value ui-body">₱@Model.BAFAmount.ToString("N2")</strong>
+                            </div>
+                        }
+                        @if (hasDiscount)
+                        {
+                            <div class="billing-total-item @(discountMetaChanged ? "schedule-review-attention" : "")">
+                                <div class="billing-total-label">
+                                    <span class="ui-body">Discount@(discountMetaChanged ? " (Overridden)" : "")</span>
+                                    <small class="ui-caption ui-muted">@discountModeLabel · @discountScopeLabel</small>
+                                    @if (discountChange != null)
+                                    {
+                                        <small class="ui-caption">Revised from <strong>@discountChange.Before</strong></small>
+                                    }
+                                </div>
+                                <strong class="billing-total-value ui-body">@(Model.Discount > 0 ? $"-₱{Model.Discount:N2}" : "₱0.00")</strong>
+                            </div>
                         }
                     </div>
-                    <div class="billing-total-item @(dispatchChange != null ? "schedule-review-attention" : "")">
-                        <span class="ui-caption ui-muted"><strong>Basic after discount</strong></span>
-                        <strong class="ui-body">@Model.DispatchAmount.ToString("N2")</strong>
-                        @if (dispatchChange != null)
+                    <div class="billing-totals-column billing-totals-column--summary">
+                        <div class="billing-total-item is-primary @(amountChange != null ? "schedule-review-attention" : "")">
+                            <div class="billing-total-label">
+                                <span class="ui-body"><strong>Statement total</strong></span>
+                                @if (amountChange != null)
+                                {
+                                    <small class="ui-caption">Revised from <strong>@amountChange.Before</strong></small>
+                                }
+                            </div>
+                            <strong class="billing-total-value text-primary">₱@Model.Amount.ToString("N2")</strong>
+                        </div>
+                        @if (Model.AmountPaid > 0)
                         {
-                            <small class="ui-caption">Revised from <strong>@dispatchChange.Before</strong></small>
+                            <div class="billing-total-item">
+                                <div class="billing-total-label">
+                                    <span class="ui-body ui-muted">Amount paid</span>
+                                </div>
+                                <strong class="billing-total-value ui-body">-₱@Model.AmountPaid.ToString("N2")</strong>
+                            </div>
                         }
-                    </div>
-                    <div class="billing-total-item @(bafChange != null ? "schedule-review-attention" : "")">
-                        <span class="ui-caption ui-muted"><strong>BAF after discount</strong></span>
-                        <strong class="ui-body">@Model.BAFAmount.ToString("N2")</strong>
-                        @if (bafChange != null)
-                        {
-                            <small class="ui-caption">Revised from <strong>@bafChange.Before</strong></small>
-                        }
-                    </div>
-                    <div class="billing-total-item is-primary @(amountChange != null ? "schedule-review-attention" : "")">
-                        <span class="ui-caption ui-muted"><strong>Statement total</strong></span>
-                        <strong class="ui-body text-primary">@Model.Amount.ToString("N2")</strong>
-                        @if (amountChange != null)
-                        {
-                            <small class="ui-caption">Revised from <strong>@amountChange.Before</strong></small>
-                        }
-                    </div>
-                    <div class="billing-total-item">
-                        <span class="ui-caption ui-muted"><strong>Remaining balance</strong></span>
-                        <strong class="ui-body">@Model.Balance.ToString("N2")</strong>
+                        <div class="billing-total-item">
+                            <div class="billing-total-label">
+                                <span class="ui-body ui-muted">Remaining balance</span>
+                            </div>
+                            <strong class="billing-total-value ui-body">₱@Model.Balance.ToString("N2")</strong>
+                        </div>
                     </div>
                 </div>
                 @if (Model.AgencyIncentiveAmount > 0 || Model.AgentCommissionAmount > 0

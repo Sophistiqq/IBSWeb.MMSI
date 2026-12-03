@@ -32,9 +32,35 @@
 }
 
 .dashboard-header .dashboard-actions > a,
+.dashboard-header .dashboard-actions > button,
 .dashboard-header .dashboard-actions > .dropdown > .dropdown-toggle {
     min-height: 2.5rem;
     white-space: nowrap;
+}
+
+.app-ui.dashboard-workspace .dashboard-actions-trigger {
+    display: none;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.dashboard-actions-trigger-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35rem;
+    height: 1.35rem;
+    padding: 0 0.4rem;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: var(--ui-weight-bold);
+    background: var(--surface-container-highest, var(--surface-container));
+    color: var(--on-surface);
+}
+
+.dashboard-actions-trigger.has-pending .dashboard-actions-trigger-badge {
+    background: var(--primary, #0b514d);
+    color: var(--on-primary, #ffffff);
 }
 
 .dashboard-actions .dropdown {
@@ -111,6 +137,10 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
     gap: var(--ui-space-4);
+}
+
+.dashboard-stats.dashboard-stats--ops {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .dashboard-metric, .dashboard-stat {
@@ -296,9 +326,17 @@
     .app-ui.dashboard-workspace { padding: var(--ui-space-2); }
     .dashboard-workspace .dashboard-actions { justify-self: stretch; width: 100%; }
     .dashboard-header .dashboard-actions > a,
-    .dashboard-header .dashboard-actions > .dropdown { flex: 1; }
+    .dashboard-header .dashboard-actions > button,
+    .dashboard-header .dashboard-actions > .dropdown { flex: 1 1 auto; justify-content: center; }
     .dashboard-header .dashboard-actions > .dropdown > .dropdown-toggle { width: 100%; justify-content: center; }
     .dashboard-banking, .dashboard-footer { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-stats.dashboard-stats--ops {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--ui-space-2);
+    }
+    .dashboard-stats.dashboard-stats--ops .dashboard-stat {
+        padding: var(--ui-space-3);
+    }
     .dashboard-table { min-width: 36rem; }
 }
 
@@ -364,6 +402,14 @@
     overflow: hidden;
 }
 
+.dashboard-sidebar-scroller,
+.dashboard-sidebar-sheet {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
 .dashboard-sidebar-header {
     display: flex;
     align-items: center;
@@ -371,6 +417,153 @@
     gap: var(--ui-space-2);
     margin-bottom: var(--ui-space-2);
     flex-shrink: 0;
+}
+
+.dashboard-sidebar-title-group {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2);
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.dashboard-sidebar-close {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--ui-radius);
+    background: var(--surface-container-lowest, transparent);
+    color: var(--on-surface-variant);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dashboard-sidebar-close:hover,
+.dashboard-sidebar-close:focus-visible {
+    background: var(--surface-container-high, var(--surface-container));
+    color: var(--on-surface);
+    border-color: var(--on-surface-variant);
+}
+
+.dashboard-sidebar-close .material-symbols-outlined {
+    font-size: 1.2rem;
+}
+
+@media (max-width: 1180px) {
+    .app-ui.dashboard-workspace .dashboard-actions-trigger {
+        display: inline-flex;
+    }
+
+    .dashboard-sidebar-close {
+        display: inline-flex;
+    }
+
+    .dashboard-sidebar-title-group {
+        justify-content: flex-start;
+    }
+
+    .dashboard-sidebar {
+        --drawer-width: min(27rem, 88dvw, 100dvw - 24px);
+        --drawer-backdrop: 0;
+        position: fixed;
+        inset: 0;
+        width: auto;
+        height: auto;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        overflow: visible;
+        z-index: 1055;
+    }
+
+    .dashboard-sidebar:not(:popover-open):not(.is-drawer-open) {
+        display: none;
+    }
+
+    .dashboard-sidebar::backdrop {
+        background: #000000;
+        opacity: calc(var(--drawer-backdrop) * 0.45);
+    }
+
+    .dashboard-sidebar-scroller {
+        position: relative;
+        display: grid;
+        grid-template-columns: var(--drawer-width) 100%;
+        width: 100%;
+        height: 100%;
+        overflow-x: scroll;
+        overflow-y: hidden;
+        overscroll-behavior: none;
+        scrollbar-width: none;
+        scroll-snap-type: x mandatory;
+    }
+
+    .dashboard-sidebar-scroller::-webkit-scrollbar {
+        display: none;
+    }
+
+    .dashboard-sidebar-scroller::after {
+        content: '';
+        scroll-snap-align: end;
+        scroll-initial-target: nearest;
+    }
+
+    .dashboard-sidebar-sheet {
+        display: flex;
+        flex-direction: column;
+        height: 100svh;
+        background: var(--surface-container-low, var(--surface-container));
+        border-inline-end: 1px solid var(--outline-variant);
+        padding: var(--ui-space-4);
+        overflow: hidden;
+        scroll-snap-align: start;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    }
+
+    :root[data-bs-theme="dark"] .dashboard-sidebar-sheet {
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+}
+
+@media (max-width: 1180px) and (prefers-reduced-motion: no-preference) {
+    .dashboard-sidebar-scroller {
+        scroll-behavior: smooth;
+    }
+}
+
+@supports (animation-timeline: scroll()) {
+    @property --drawer-backdrop {
+        syntax: '<number>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @keyframes dashboard-drawer-backdrop-fade {
+        0% { --drawer-backdrop: 1; }
+        100% { --drawer-backdrop: 0; }
+    }
+
+    @media (max-width: 1180px) {
+        .dashboard-sidebar {
+            timeline-scope: --dashboard-drawer-fade;
+            animation: dashboard-drawer-backdrop-fade linear both;
+            animation-timeline: --dashboard-drawer-fade;
+        }
+
+        .dashboard-sidebar-scroller {
+            scroll-timeline: --dashboard-drawer-fade x;
+        }
+    }
 }
 
 .dashboard-sidebar-title {
@@ -479,11 +672,6 @@
 }
 
 @media (max-width: 768px) {
-    .dashboard-sidebar {
-        position: static;
-        max-height: none;
-    }
-
     .dashboard-filter-tabs {
         flex-wrap: wrap;
         overflow-x: visible;

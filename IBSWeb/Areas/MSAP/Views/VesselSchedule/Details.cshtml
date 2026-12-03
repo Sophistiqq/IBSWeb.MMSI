@@ -281,10 +281,12 @@
                 <p class="ui-body schedule-note">@(string.IsNullOrWhiteSpace(Model.Notes) ? "No planning notes." : Model.Notes)</p>
             </section>
         </div>
-        <aside class="schedule-summary-sidebar" aria-label="Review summary">
-            <section class="schedule-summary-card ui-panel ui-stack">
-                <h2 class="ui-section-title">@(pending ? "Review summary" : "Booking summary")</h2>
-                <div class="ui-field"><span class="ui-caption ui-muted">Booking reference</span><span class="ui-value">Booking #@Model.VesselScheduleId</span></div>
+        <aside class="schedule-summary-sidebar schedule-details-summary" aria-label="Review summary">
+            <section class="schedule-summary-card schedule-details-card-summary ui-panel ui-stack">
+                <div class="schedule-details-summary-head">
+                    <h2 class="ui-section-title">@(pending ? "Review summary" : "Booking summary")</h2>
+                    <div class="ui-field schedule-details-ref"><span class="ui-caption ui-muted">Booking reference</span><span class="ui-value">Booking #@Model.VesselScheduleId</span></div>
+                </div>
                 <div class="schedule-metrics-list">
                     <div class="schedule-metric-row"><span>Tugboats</span><strong>@tugs.Count</strong></div>
                     <div class="schedule-metric-row"><span>Expected services</span><strong>@Model.ServiceEntries.Count</strong></div>
@@ -297,7 +299,7 @@
             </section>
             @if (canViewRates && manualEntries.Count > 0)
             {
-                <section class="ui-panel ui-stack schedule-review-attention">
+                <section class="ui-panel ui-stack schedule-review-attention schedule-details-card-manual">
                     <h2 class="ui-section-title">@(pending ? "Manual rates to review" : "Saved manual rates")</h2>
                     @foreach (var entry in manualEntries)
                     {
@@ -321,21 +323,25 @@
                     <p class="ui-caption ui-muted">@(pending ? "Review manual amounts before approval." : "Saved manual amounts.")</p>
                 </section>
             }
-            <section class="ui-panel ui-stack">
+            <section class="ui-panel ui-stack schedule-details-card-customer">
                 <h2 class="ui-section-title">Customer details</h2>
-                <div class="ui-field"><span class="ui-caption ui-muted">TIN</span><span class="ui-body">@(Model.Customer?.CustomerTin ?? "Not recorded")</span></div>
-                <div class="ui-field"><span class="ui-caption ui-muted">Terms</span><span class="ui-body">@(Model.Customer?.CustomerTerms ?? "Not recorded")</span></div>
-                <p class="ui-caption ui-muted">@(Model.Customer?.CustomerAddress ?? "Address not recorded")</p>
+                <div class="schedule-details-customer-grid">
+                    <div class="ui-field"><span class="ui-caption ui-muted">TIN</span><span class="ui-body">@(Model.Customer?.CustomerTin ?? "Not recorded")</span></div>
+                    <div class="ui-field"><span class="ui-caption ui-muted">Terms</span><span class="ui-body">@(Model.Customer?.CustomerTerms ?? "Not recorded")</span></div>
+                    <p class="ui-caption ui-muted schedule-details-customer-address">@(Model.Customer?.CustomerAddress ?? "Address not recorded")</p>
+                </div>
             </section>
             @if (pending)
             {
-                <section class="ui-panel ui-stack">
+                <section class="ui-panel ui-stack schedule-details-card-after-approval">
                     <h2 class="ui-section-title">After approval</h2>
-                    <p class="ui-body ui-muted">@(reapproval ? "The existing COS is retained and this schedule revision is approved." : "The linked COS is created or retained for this booking. Any urgent tickets are retained and their charges calculated from approved terms.")</p>
-                    @if (!canApprove)
-                    {
-                        <p class="ui-caption ui-muted">Waiting for an authorized reviewer to approve this schedule.</p>
-                    }
+                    <div class="schedule-details-after-copy">
+                        <p class="ui-body ui-muted">@(reapproval ? "The existing COS is retained and this schedule revision is approved." : "The linked COS is created or retained for this booking. Any urgent tickets are retained and their charges calculated from approved terms.")</p>
+                        @if (!canApprove)
+                        {
+                            <p class="ui-caption ui-muted">Waiting for an authorized reviewer to approve this schedule.</p>
+                        }
+                    </div>
                 </section>
             }
             @if (closed || ViewBag.CanEdit == true)
@@ -344,26 +350,28 @@
                     <h2 class="ui-section-title" id="bookingActionsTitle">Booking actions</h2>
                     @if (!closed && ViewBag.CanEdit == true)
                     {
-                        @if (ViewBag.CanRevise == true)
-                        {
-                            <div class="schedule-action-item ui-stack">
-                                <h3 class="ui-label">Adjust the booking</h3><p class="ui-body ui-muted">Editing the schedule returns it to Tentative for review and reapproval while preserving the COS. Bookings with actual tickets or billing cannot be revised.</p>
-                                <a asp-action="Edit" asp-route-id="@Model.VesselScheduleId" asp-route-returnUrl="@(ViewBag.ReturnUrl as string)" class="modern-btn-secondary"><span class="material-symbols-outlined" aria-hidden="true">edit_calendar</span> Revise Schedule</a>
+                        <div class="schedule-review-actions-grid">
+                            @if (ViewBag.CanRevise == true)
+                            {
+                                <div class="schedule-action-item ui-stack">
+                                    <h3 class="ui-label">Adjust the booking</h3><p class="ui-body ui-muted">Editing the schedule returns it to Tentative for review and reapproval while preserving the COS. Bookings with actual tickets or billing cannot be revised.</p>
+                                    <a asp-action="Edit" asp-route-id="@Model.VesselScheduleId" asp-route-returnUrl="@(ViewBag.ReturnUrl as string)" class="modern-btn-secondary"><span class="material-symbols-outlined" aria-hidden="true">edit_calendar</span> Revise Schedule</a>
+                                </div>
+                            }
+                            <div class="schedule-action-item schedule-action-cancel">
+                                @if (ViewBag.CanCancel != true)
+                                {
+                                    <h3 class="ui-label">Cancellation unavailable</h3><p class="ui-body ui-muted">Resolve active Dispatch Tickets and billing before cancelling this schedule.</p>
+                                }
+                                else
+                                {
+                                    <h3 class="ui-label">Cancel this booking</h3><p class="ui-body ui-muted">@(Model.CustomerOrderSlipId.HasValue ? "Cancels the schedule and its COS together. Records are retained." : "Release the tug bookings and keep this plan on record.")</p>
+                                    <form asp-action="Cancel" method="post" data-schedule-action="Cancel">
+                                        <input type="hidden" name="id" value="@Model.VesselScheduleId" />
+                                        <button type="submit" class="modern-btn-error"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span> Cancel Booking</button>
+                                    </form>
+                                }
                             </div>
-                        }
-                        <div class="schedule-action-item schedule-action-cancel">
-                            @if (ViewBag.CanCancel != true)
-                            {
-                                <h3 class="ui-label">Cancellation unavailable</h3><p class="ui-body ui-muted">Resolve active Dispatch Tickets and billing before cancelling this schedule.</p>
-                            }
-                            else
-                            {
-                                <h3 class="ui-label">Cancel this booking</h3><p class="ui-body ui-muted">@(Model.CustomerOrderSlipId.HasValue ? "Cancels the schedule and its COS together. Records are retained." : "Release the tug bookings and keep this plan on record.")</p>
-                                <form asp-action="Cancel" method="post" data-schedule-action="Cancel">
-                                    <input type="hidden" name="id" value="@Model.VesselScheduleId" />
-                                    <button type="submit" class="modern-btn-error"><span class="material-symbols-outlined" aria-hidden="true">event_busy</span> Cancel Booking</button>
-                                </form>
-                            }
                         </div>
                     }
                     @if (closed)

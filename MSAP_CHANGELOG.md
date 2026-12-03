@@ -4,6 +4,16 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
+## [v0.1.2] - 2026-12-03
+
+### Changed
+- **Dashboard (`Next Actions` & Operations Quick Info):** Converted **Next Actions** into a toggleable slide-over drawer on laptops (`≤ 1180px`) and mobile so it no longer overlaps page content while keeping the sticky left sidebar on widescreens; locked **Operations · Today** stat cards to 4 across on desktop/laptops and a 2×2 grid on mobile.
+- **Schedule Form (`Create` / `Edit`):** Compacted **Booking summary** and **Before you save** on laptops and mobile into a clean, borderless layout without stretching empty side panels.
+- **Schedule Details (`Review` / `Details`):** Compacted the bottom summary, customer details, and post-approval notes on laptops and mobile, aligned all header, section, booking, and approval action buttons cleanly, and kept **Booking actions** at the bottom across both Operations and Approver views.
+- **Billing Review (`Basic and BAF amounts`):** Replaced the cramped bordered cards with a borderless 2-column financial ledger (stacked on mobile) and adapted labels so bills without discounts show **Basic (Tariff)** / **BAF** with a quiet `No discount applied` note rather than *"after discount"*.
+
+---
+
 ## [v0.1.1] - 2026-11-28
 
 ### Changed
