@@ -4,6 +4,23 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
+## [v0.1.3] - 2026-12-04
+
+### Added
+- **Guided Rate Upload & Add-Rates Wizards:** Added step-by-step modals with top timeline progress indicators for uploading Excel rate sheets (`Choose table → Prepare Excel → Upload & compare`) and adding multiple customer services in one pass (`Customer & location → Select services → Enter rates`).
+- **Booking Focus Mode in Rate Editor:** Opening the Rate Editor from a vessel schedule now focuses directly on that booking's service rates with a clear return CTA and an optional toggle for full filters and exports.
+
+### Changed
+- **Rate Updates Hub (`RateUpload/Index`):** Simplified the header to two primary actions (`Upload rates (.xlsx)` and `Edit rates` defaulting to Combined Basic & BAF), moved `All updates` / `Awaiting review` filters into **Recent submissions**, and moved **Weekly fuel price adjustments** into a collapsible accordion at the bottom.
+- **Rate Editor & Comparison Review (`Editor` & `Details`):** Eliminated sideways scrolling on laptop screens by merging identity columns and compacting inputs, turned the **Rate Progress** sidebar into a horizontal stepper below breadcrumbs on laptops/mobile, added instant search, `All / Changed / New` filters, **Select all**, and a sticky bottom approval bar.
+- **Weekly Fuel Price Update (`FuelUpdate`):** Improved laptop and mobile button/control bar responsiveness and widened the inline New Rate input so 6-digit amounts are not clipped.
+
+### Fixed
+- **Excel Export (`FuelFactorLiters`):** Fixed active Tariff `.xlsx` exports formatting `FuelFactorLiters` as a date (`1900-09-06 00:00`) instead of a number (`0.##`).
+- **Draft Rate Approval Permissions:** Allowed users with `ApproveRateUpload` permission to select rows and approve unsubmitted rate drafts prepared by other users while preserving the original preparer's name in audit records.
+
+---
+
 ## [v0.1.2] - 2026-12-03
 
 ### Changed

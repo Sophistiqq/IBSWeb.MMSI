@@ -171,23 +171,39 @@
 
     function createSingleRowElement(row, pageRows) {
         const tr = document.createElement('tr');
-        addCell(tr, `${row.customerCode} · ${row.customerName}`);
-        addCell(tr, `${row.portName} / ${row.terminalName}`);
-        addCell(tr, row.serviceName);
+
+        // Col 1: Customer & location
+        const custCell = addCell(tr, '');
+        const custTitle = document.createElement('strong');
+        custTitle.className = 'rate-cell-primary';
+        custTitle.textContent = `${row.customerCode} · ${row.customerName}`;
+        const locSub = document.createElement('small');
+        locSub.className = 'rate-cell-sub ui-caption ui-muted';
+        locSub.textContent = `${row.portName} / ${row.terminalName}`;
+        custCell.append(custTitle, locSub);
+
+        // Col 2: Service & vessel type
+        const svcCell = addCell(tr, '');
+        const svcTitle = document.createElement('strong');
+        svcTitle.className = 'rate-cell-primary';
+        svcTitle.textContent = row.serviceName;
+        svcCell.append(svcTitle);
         if (model.kind === 1) {
-            addCell(tr, formatVesselType(row.vesselType));
+            const vBadge = document.createElement('span');
+            vBadge.className = 'rate-vessel-tag';
+            vBadge.textContent = formatVesselType(row.vesselType);
+            svcCell.append(vBadge);
         }
-        addCell(tr, row.baselineDate ? `${row.baselineDate} / ${row.storedAmountText ?? ''}` : 'No previous rate');
         if (row.splitAcrossScheduleTickets || row.waiveMinimumHours) {
             const tip = document.createElement('small');
-            tip.className = 'ui-caption ui-muted';
-            tip.style.display = 'block';
+            tip.className = 'rate-cell-sub ui-caption ui-muted';
             tip.textContent = row.splitAcrossScheduleTickets
                 ? 'Heads-up: per-call package split'
                 : 'Heads-up: exact BAF hrs (no 1-hr min)';
-            tr.lastElementChild.append(tip);
+            svcCell.append(tip);
         }
 
+        // Col 3 & 4: Effective date + Amount (with previous rate caption under amount)
         ['effectiveDate', 'amount'].forEach((key, column) => {
             const input = document.createElement('input');
             input.type = column === 0 ? 'date' : 'text';
@@ -204,6 +220,7 @@
             } else {
                 input.inputMode = 'decimal';
                 input.autocomplete = 'off';
+                input.placeholder = '0.00';
                 row.amountInput = input;
             }
 
@@ -233,7 +250,7 @@
                 const changes = [];
                 for (let index = 0; index < cells.length; index++) {
                     if (!pageRows[start + index] || cells[index].length + column > 2) {
-                        showError('Paste only into visible date and amount cells on this page. Add new customer/service combinations before pasting.');
+                        showError('Paste only into visible date and amount cells on this page. Add new rates before pasting.');
                         return;
                     }
                     for (let offset = 0; offset < cells[index].length; offset++) {
@@ -258,16 +275,24 @@
                 updateCountsOnly();
             });
 
-            addCell(tr, '').append(input);
+            const cell = addCell(tr, '');
+            cell.append(input);
+            if (column === 1) {
+                const prevMeta = document.createElement('small');
+                prevMeta.className = 'rate-cell-sub ui-caption ui-muted';
+                prevMeta.textContent = row.baselineDate
+                    ? `Prev: ${row.baselineDate} · ₱${row.storedAmountText ?? ''}`
+                    : 'No previous rate';
+                cell.append(prevMeta);
+            }
         });
 
+        // Col 5: Fuel (L)
         const fuelInput = document.createElement('input');
         fuelInput.type = 'text';
         fuelInput.inputMode = 'decimal';
         fuelInput.autocomplete = 'off';
-        fuelInput.className = 'modern-input';
-        fuelInput.style.minWidth = '5.5rem';
-        fuelInput.style.maxWidth = '6.5rem';
+        fuelInput.className = 'modern-input rate-fuel-input';
         fuelInput.placeholder = 'Optional';
         fuelInput.value = row.fuelFactor ?? '';
         fuelInput.readOnly = !canEdit;
@@ -282,13 +307,15 @@
         row.fuelInput = fuelInput;
         addCell(tr, '').append(fuelInput);
 
+        // Col 6: Status
         const action = addCell(tr, '');
         row.status = document.createElement('span');
+        row.status.className = 'ui-caption';
         action.append(row.status);
         const discard = document.createElement('button');
         discard.type = 'button';
         discard.className = 'rate-discard';
-        discard.textContent = 'Remove from draft';
+        discard.textContent = 'Remove';
         discard.addEventListener('click', () => {
             rows.splice(rows.indexOf(row), 1);
             dirty = true;
@@ -324,34 +351,37 @@
 
     function createCombinedRowElement(row) {
         const tr = document.createElement('tr');
-        addCell(tr, `${row.customerCode} · ${row.customerName}`);
-        addCell(tr, `${row.portName} / ${row.terminalName}`);
 
+        // Col 1: Customer & location
+        const custCell = addCell(tr, '');
+        const custTitle = document.createElement('strong');
+        custTitle.className = 'rate-cell-primary';
+        custTitle.textContent = `${row.customerCode} · ${row.customerName}`;
+        const locSub = document.createElement('small');
+        locSub.className = 'rate-cell-sub ui-caption ui-muted';
+        locSub.textContent = `${row.portName} / ${row.terminalName}`;
+        custCell.append(custTitle, locSub);
+
+        // Col 2: Service & vessel type
         const serviceCell = addCell(tr, '');
         const svcStrong = document.createElement('strong');
+        svcStrong.className = 'rate-cell-primary';
         svcStrong.textContent = row.serviceName;
-        serviceCell.append(svcStrong);
+        const vTag = document.createElement('span');
+        vTag.className = 'rate-vessel-tag';
+        vTag.textContent = formatVesselType(row.vesselType);
+        serviceCell.append(svcStrong, vTag);
         if (row.contextNote) {
             const note = document.createElement('small');
-            note.className = 'ui-caption ui-muted';
-            note.style.display = 'block';
+            note.className = 'rate-cell-sub ui-caption ui-muted';
             note.textContent = row.contextNote;
             serviceCell.append(note);
         }
-        addCell(tr, formatVesselType(row.vesselType));
 
-        // Basic (Tariff) cell
+        // Col 3: Basic (Tariff) cell — compact 2-line layout (Amount + Fuel on top, Date + Prev below)
         const tariffCell = addCell(tr, '');
-        const tariffGroup = document.createElement('div');
-        tariffGroup.className = 'rate-combined-inputs';
-        const tDate = document.createElement('input');
-        tDate.type = 'date';
-        tDate.className = 'modern-input';
-        tDate.min = '1900-01-01';
-        tDate.max = '9998-12-31';
-        tDate.value = row.tariffEffectiveDate;
-        tDate.readOnly = !canEdit;
-        tDate.setAttribute('aria-label', `${row.customerName}, ${row.serviceName} Basic effective date`);
+        const tariffTop = document.createElement('div');
+        tariffTop.className = 'rate-combined-top';
 
         const tAmt = document.createElement('input');
         tAmt.type = 'text';
@@ -368,46 +398,44 @@
         tFuel.inputMode = 'decimal';
         tFuel.autocomplete = 'off';
         tFuel.className = 'modern-input';
-        tFuel.style.minWidth = '4.8rem';
-        tFuel.style.maxWidth = '5.5rem';
         tFuel.placeholder = 'Fuel L';
         tFuel.title = 'Optional fuel factor (L) for all-in lumpsum dispatch escalation';
         tFuel.value = row.tariffFuelFactor ?? '';
         tFuel.readOnly = !canEdit;
         tFuel.setAttribute('aria-label', `${row.customerName}, ${row.serviceName} Basic fuel factor liters`);
 
+        tariffTop.append(tAmt, tFuel);
+
+        const tDate = document.createElement('input');
+        tDate.type = 'date';
+        tDate.className = 'modern-input rate-compact-date';
+        tDate.min = '1900-01-01';
+        tDate.max = '9998-12-31';
+        tDate.value = row.tariffEffectiveDate;
+        tDate.readOnly = !canEdit;
+        tDate.setAttribute('aria-label', `${row.customerName}, ${row.serviceName} Basic effective date`);
+
         row.tDateInput = tDate;
         row.tAmtInput = tAmt;
         row.tFuelInput = tFuel;
-        tariffGroup.append(tDate, tAmt, tFuel);
+
         const tMeta = document.createElement('small');
-        tMeta.className = 'ui-caption ui-muted';
-        tMeta.style.display = 'block';
+        tMeta.className = 'rate-cell-sub ui-caption ui-muted';
         tMeta.textContent = row.tariffBaselineDate
-            ? `Prev: ${row.tariffBaselineDate} / ${row.tariffStoredAmountText ?? ''}`
+            ? `Prev: ${row.tariffBaselineDate} · ₱${row.tariffStoredAmountText ?? ''}`
             : 'No previous Basic rate';
-        tariffCell.append(tariffGroup, tMeta);
+        tariffCell.append(tariffTop, tDate, tMeta);
         if (row.tariffSplitAcrossScheduleTickets) {
             const tTip = document.createElement('small');
-            tTip.className = 'ui-caption ui-muted';
-            tTip.style.display = 'block';
+            tTip.className = 'rate-cell-sub ui-caption ui-muted';
             tTip.textContent = 'Heads-up: per-call package split';
             tariffCell.append(tTip);
         }
 
-        // BAF cell
+        // Col 4: BAF cell — compact 2-line layout
         const bafCell = addCell(tr, '');
-        const bafGroup = document.createElement('div');
-        bafGroup.className = 'rate-combined-inputs';
-        const bDate = document.createElement('input');
-        bDate.type = 'date';
-        bDate.className = 'modern-input';
-        bDate.min = '1900-01-02';
-        bDate.step = '7';
-        bDate.max = '9998-12-31';
-        bDate.value = row.bafEffectiveDate;
-        bDate.readOnly = !canEdit;
-        bDate.setAttribute('aria-label', `${row.customerName}, ${row.serviceName} BAF effective date (Tuesday)`);
+        const bafTop = document.createElement('div');
+        bafTop.className = 'rate-combined-top';
 
         const bAmt = document.createElement('input');
         bAmt.type = 'text';
@@ -424,34 +452,42 @@
         bFuel.inputMode = 'decimal';
         bFuel.autocomplete = 'off';
         bFuel.className = 'modern-input';
-        bFuel.style.minWidth = '4.8rem';
-        bFuel.style.maxWidth = '5.5rem';
         bFuel.placeholder = 'Fuel L';
         bFuel.title = 'Optional fuel factor (L) for weekly BAF fuel adjustment (e.g. 350, 310, 525)';
         bFuel.value = row.bafFuelFactor ?? '';
         bFuel.readOnly = !canEdit;
         bFuel.setAttribute('aria-label', `${row.customerName}, ${row.serviceName} BAF fuel factor liters`);
 
+        bafTop.append(bAmt, bFuel);
+
+        const bDate = document.createElement('input');
+        bDate.type = 'date';
+        bDate.className = 'modern-input rate-compact-date';
+        bDate.min = '1900-01-02';
+        bDate.step = '7';
+        bDate.max = '9998-12-31';
+        bDate.value = row.bafEffectiveDate;
+        bDate.readOnly = !canEdit;
+        bDate.setAttribute('aria-label', `${row.customerName}, ${row.serviceName} BAF effective date (Tuesday)`);
+
         row.bDateInput = bDate;
         row.bAmtInput = bAmt;
         row.bFuelInput = bFuel;
-        bafGroup.append(bDate, bAmt, bFuel);
+
         const bMeta = document.createElement('small');
-        bMeta.className = 'ui-caption ui-muted';
-        bMeta.style.display = 'block';
+        bMeta.className = 'rate-cell-sub ui-caption ui-muted';
         bMeta.textContent = row.bafBaselineDate
-            ? `Prev: ${row.bafBaselineDate} / ${row.bafStoredAmountText ?? ''}`
+            ? `Prev: ${row.bafBaselineDate} · ₱${row.bafStoredAmountText ?? ''}`
             : 'No previous BAF rate';
-        bafCell.append(bafGroup, bMeta);
+        bafCell.append(bafTop, bDate, bMeta);
         if (row.bafWaiveMinimumHours) {
             const bTip = document.createElement('small');
-            bTip.className = 'ui-caption ui-muted';
-            bTip.style.display = 'block';
+            bTip.className = 'rate-cell-sub ui-caption ui-muted';
             bTip.textContent = 'Heads-up: exact BAF hrs (no 1-hr min)';
             bafCell.append(bTip);
         }
 
-        // Status cell
+        // Col 5: Status cell
         const actionCell = addCell(tr, '');
         row.status = document.createElement('span');
         row.status.className = 'ui-caption';
@@ -544,9 +580,9 @@
         if (pageRows.length === 0) {
             const emptyTr = document.createElement('tr');
             const td = document.createElement('td');
-            td.colSpan = isCombined ? 7 : (model.kind === 1 ? 9 : 8);
+            td.colSpan = isCombined ? 5 : 6;
             td.className = 'ui-caption ui-muted';
-            td.textContent = 'No matching rate rows. Adjust filters or use "+ Add rate for selected combination".';
+            td.textContent = 'No matching rate rows. Adjust filters or click "+ Add new rates".';
             emptyTr.append(td);
             fragment.append(emptyTr);
         } else {
@@ -650,67 +686,425 @@
         }
     }
 
-    document.getElementById('rateAdd')?.addEventListener('click', () => {
-        if (filters.some(filter => !filter.value)) {
-            showError('Select a customer, port, terminal and service first.');
-            return;
+    // Collapsible secondary filters toggle
+    const moreFiltersBtn = document.getElementById('rateToggleMoreFilters');
+    const moreFiltersRow = document.getElementById('rateMoreFiltersRow');
+    if (moreFiltersBtn && moreFiltersRow) {
+        if (model.selectedTerminalId || model.selectedServiceId || model.selectedVesselType) {
+            moreFiltersRow.hidden = false;
+            moreFiltersBtn.setAttribute('aria-expanded', 'true');
         }
-        const customer = model.customers.find(item => item.id === Number(filters[0].value));
-        const port = model.ports.find(item => item.id === Number(filters[1].value));
-        const terminal = model.terminals.find(item => item.id === Number(filters[2].value));
-        const service = model.services.find(item => item.id === Number(filters[3].value));
-        if (terminal.portId !== port.id) {
-            showError('The selected terminal must belong to the port.');
-            return;
-        }
-        const selectedVesselType = vesselTypeFilter && (vesselTypeFilter.value === 'LOCAL' || vesselTypeFilter.value === 'FOREIGN')
-            ? vesselTypeFilter.value
-            : null;
+        moreFiltersBtn.addEventListener('click', () => {
+            const expanded = moreFiltersRow.hidden;
+            moreFiltersRow.hidden = !expanded;
+            moreFiltersBtn.setAttribute('aria-expanded', String(expanded));
+        });
+    }
 
-        if (isCombined) {
-            const existing = rows.find(r => r.customerId === customer.id
-                && r.terminalId === terminal.id
-                && r.serviceId === service.id
-                && (r.vesselType || null) === selectedVesselType);
-            if (existing) {
-                showError('This customer, terminal, service and vessel type already exists in the table. Edit it directly.');
-                renderPage();
-                existing.tAmtInput?.focus();
+    // Schedule Focus Mode: toggle full workspace filters & exports
+    const toggleFullWorkspaceBtn = document.getElementById('rateToggleFullWorkspace');
+    const workspaceControlsEl = document.getElementById('rateWorkspaceControls');
+    const exportsDisclosureEl = document.getElementById('rateExportsDisclosure');
+    if (toggleFullWorkspaceBtn && workspaceControlsEl) {
+        toggleFullWorkspaceBtn.addEventListener('click', () => {
+            const showFull = workspaceControlsEl.hidden;
+            workspaceControlsEl.hidden = !showFull;
+            if (exportsDisclosureEl) exportsDisclosureEl.hidden = !showFull;
+            toggleFullWorkspaceBtn.setAttribute('aria-expanded', String(showFull));
+            toggleFullWorkspaceBtn.innerHTML = showFull
+                ? '<span class="material-symbols-outlined" aria-hidden="true">unfold_less</span> Back to booking focus'
+                : '<span class="material-symbols-outlined" aria-hidden="true">tune</span> Show all rates &amp; filters';
+        });
+    }
+
+    // Guided 3-Step "+ Add New Rates" Wizard Modal
+    const addModalEl = document.getElementById('addRatesWizardModal');
+    if (addModalEl && canEdit) {
+        const wizCustomer = document.getElementById('addWizCustomer');
+        const wizPort = document.getElementById('addWizPort');
+        const wizTerminal = document.getElementById('addWizTerminal');
+        const wizVesselPills = addModalEl.querySelectorAll('[data-vessel-choice]');
+        const wizServiceSearch = document.getElementById('addWizServiceSearch');
+        const wizServiceList = document.getElementById('addWizServiceList');
+        const wizEntryRows = document.getElementById('addWizEntryRows');
+        const wizError = document.getElementById('addWizardError');
+        const wizBack = document.getElementById('addWizBack');
+        const wizNext = document.getElementById('addWizNext');
+        const wizCommit = document.getElementById('addWizCommit');
+        const wizStep2Recap = document.getElementById('addWizStep2Recap');
+        const wizStep3Recap = document.getElementById('addWizStep3Recap');
+        const wizStepItems = addModalEl.querySelectorAll('[data-add-step-indicator]');
+        const wizStepPanes = addModalEl.querySelectorAll('[data-add-pane]');
+        const wizTariffDate = document.getElementById('addWizTariffDate');
+        const wizBafDate = document.getElementById('addWizBafDate');
+        const wizSingleDate = document.getElementById('addWizSingleDate');
+
+        if (wizBafDate) wizBafDate.value = bafCycleStart(model.asOfDate);
+
+        let addStep = 1;
+        let selectedVessel = '';
+        let selectedServiceIds = new Set();
+
+        function showWizError(msg) {
+            if (!wizError) return;
+            wizError.textContent = msg || '';
+            wizError.hidden = !msg;
+        }
+
+        function refreshWizTerminals(portId, keepTerminalId) {
+            wizTerminal.replaceChildren(new Option(portId ? 'Select terminal...' : 'Select port first...', ''));
+            if (portId) {
+                model.terminals
+                    .filter(t => t.portId === Number(portId))
+                    .forEach(t => wizTerminal.add(new Option(t.name, t.id)));
+                if (keepTerminalId && Array.from(wizTerminal.options).some(o => o.value === String(keepTerminalId))) {
+                    wizTerminal.value = String(keepTerminalId);
+                }
+            }
+            window.refreshModernSelect?.($(wizTerminal));
+        }
+
+        $(wizPort).on('change', () => {
+            refreshWizTerminals(wizPort.value, null);
+        });
+
+        wizVesselPills.forEach(pill => {
+            pill.addEventListener('click', () => {
+                selectedVessel = pill.dataset.vesselChoice || '';
+                wizVesselPills.forEach(p => {
+                    const active = p === pill;
+                    p.classList.toggle('is-selected', active);
+                    p.setAttribute('aria-checked', String(active));
+                });
+            });
+        });
+
+        function getWizSelection() {
+            const customer = model.customers.find(c => c.id === Number(wizCustomer.value));
+            const port = model.ports.find(p => p.id === Number(wizPort.value));
+            const terminal = model.terminals.find(t => t.id === Number(wizTerminal.value));
+            const vesselType = (isCombined || model.kind === 1) && (selectedVessel === 'LOCAL' || selectedVessel === 'FOREIGN')
+                ? selectedVessel
+                : null;
+            return { customer, port, terminal, vesselType };
+        }
+
+        function findExistingRow(customerId, terminalId, serviceId, vesselType) {
+            return rows.find(r => r.customerId === customerId
+                && r.terminalId === terminalId
+                && r.serviceId === serviceId
+                && ((isCombined || model.kind === 1) ? (r.vesselType || null) === vesselType : true));
+        }
+
+        function renderServiceChoices() {
+            const { customer, port, terminal, vesselType } = getWizSelection();
+            const query = (wizServiceSearch?.value || '').trim().toLowerCase();
+            if (wizStep2Recap && customer && port && terminal) {
+                const vLabel = (isCombined || model.kind === 1) ? ` · ${formatVesselType(vesselType)}` : '';
+                wizStep2Recap.innerHTML = `<strong>${escape(customer.code)} · ${escape(customer.name)}</strong> — ${escape(port.name)} / ${escape(terminal.name)}${escape(vLabel)}`;
+            }
+
+            wizServiceList.replaceChildren();
+            const filtered = model.services.filter(s => !query || s.name.toLowerCase().includes(query));
+            if (filtered.length === 0) {
+                const empty = document.createElement('p');
+                empty.className = 'ui-caption ui-muted mb-0';
+                empty.textContent = 'No matching services.';
+                wizServiceList.append(empty);
                 return;
             }
-            const newRow = {
-                customerId: customer.id, customerCode: customer.code, customerName: customer.name,
-                portId: port.id, portName: port.name,
-                terminalId: terminal.id, terminalName: terminal.name,
-                serviceId: service.id, serviceName: service.name,
-                vesselType: selectedVesselType,
-                tariffEffectiveDate: model.asOfDate, tariffAmount: '',
-                bafEffectiveDate: bafCycleStart(model.asOfDate), bafAmount: '',
-                isPendingTariff: true, isPendingBaf: true, isAdded: true
-            };
-            rows.unshift(newRow);
-            currentPage = 1;
-            dirty = true;
-            showError('');
-            renderPage();
-            newRow.tAmtInput?.focus();
-        } else {
-            const row = {
-                customerId: customer.id, customerCode: customer.code, customerName: customer.name,
-                portId: port.id, portName: port.name,
-                terminalId: terminal.id, terminalName: terminal.name,
-                serviceId: service.id, serviceName: service.name,
-                vesselType: model.kind === 1 ? selectedVesselType : null,
-                effectiveDate: model.asOfDate, amount: '', originalAmount: '', originalDate: model.asOfDate
-            };
-            rows.unshift(row);
-            currentPage = 1;
-            dirty = true;
-            showError('');
-            renderPage();
-            row.amountInput?.focus();
+
+            const frag = document.createDocumentFragment();
+            filtered.forEach(svc => {
+                const existing = customer && terminal ? findExistingRow(customer.id, terminal.id, svc.id, vesselType) : null;
+                const label = document.createElement('label');
+                label.className = 'rate-service-option' + (selectedServiceIds.has(svc.id) ? ' is-selected' : '');
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = selectedServiceIds.has(svc.id);
+                cb.addEventListener('change', () => {
+                    if (cb.checked) selectedServiceIds.add(svc.id);
+                    else selectedServiceIds.delete(svc.id);
+                    label.classList.toggle('is-selected', cb.checked);
+                    showWizError('');
+                });
+                const textWrap = document.createElement('span');
+                textWrap.className = 'rate-service-option-copy';
+                const nameEl = document.createElement('strong');
+                nameEl.textContent = svc.name;
+                textWrap.append(nameEl);
+                if (existing) {
+                    const tag = document.createElement('small');
+                    tag.className = 'ui-caption ui-muted';
+                    tag.textContent = 'Already in table (will update)';
+                    textWrap.append(tag);
+                }
+                label.append(cb, textWrap);
+                frag.append(label);
+            });
+            wizServiceList.append(frag);
         }
-    });
+
+        function renderEntryRows() {
+            const { customer, port, terminal, vesselType } = getWizSelection();
+            if (wizStep3Recap && customer && port && terminal) {
+                const vLabel = (isCombined || model.kind === 1) ? ` · ${formatVesselType(vesselType)}` : '';
+                wizStep3Recap.innerHTML = `<strong>${escape(customer.name)}</strong> · ${escape(port.name)} / ${escape(terminal.name)}${escape(vLabel)} · ${selectedServiceIds.size} service(s)`;
+            }
+
+            wizEntryRows.replaceChildren();
+            const chosenServices = model.services.filter(s => selectedServiceIds.has(s.id));
+            const frag = document.createDocumentFragment();
+
+            chosenServices.forEach(svc => {
+                const existing = customer && terminal ? findExistingRow(customer.id, terminal.id, svc.id, vesselType) : null;
+                const rowEl = document.createElement('div');
+                rowEl.className = 'rate-wizard-entry-row';
+                rowEl.dataset.serviceId = String(svc.id);
+
+                const nameCol = document.createElement('div');
+                nameCol.className = 'rate-wizard-entry-name';
+                const strong = document.createElement('strong');
+                strong.textContent = svc.name;
+                nameCol.append(strong);
+                if (existing) {
+                    const hint = document.createElement('small');
+                    hint.className = 'ui-caption ui-muted';
+                    hint.textContent = 'Updates existing row';
+                    nameCol.append(hint);
+                }
+                rowEl.append(nameCol);
+
+                if (isCombined) {
+                    const tInput = document.createElement('input');
+                    tInput.type = 'text';
+                    tInput.inputMode = 'decimal';
+                    tInput.autocomplete = 'off';
+                    tInput.className = 'modern-input js-wiz-tariff';
+                    tInput.placeholder = 'Basic (Tariff ₱)';
+                    tInput.value = existing ? (existing.tariffAmount || '') : '';
+                    tInput.setAttribute('aria-label', `${svc.name} Basic amount`);
+
+                    const bInput = document.createElement('input');
+                    bInput.type = 'text';
+                    bInput.inputMode = 'decimal';
+                    bInput.autocomplete = 'off';
+                    bInput.className = 'modern-input js-wiz-baf';
+                    bInput.placeholder = 'BAF ₱ (or 0)';
+                    bInput.value = existing ? (existing.bafAmount || '') : '';
+                    bInput.setAttribute('aria-label', `${svc.name} BAF amount`);
+
+                    const fInput = document.createElement('input');
+                    fInput.type = 'text';
+                    fInput.inputMode = 'decimal';
+                    fInput.autocomplete = 'off';
+                    fInput.className = 'modern-input js-wiz-fuel';
+                    fInput.placeholder = 'Fuel L (opt.)';
+                    fInput.value = existing ? (existing.bafFuelFactor || '') : '';
+                    fInput.setAttribute('aria-label', `${svc.name} Fuel liters`);
+
+                    rowEl.append(tInput, bInput, fInput);
+                } else {
+                    const aInput = document.createElement('input');
+                    aInput.type = 'text';
+                    aInput.inputMode = 'decimal';
+                    aInput.autocomplete = 'off';
+                    aInput.className = 'modern-input js-wiz-single';
+                    aInput.placeholder = `${model.kind === 2 ? 'BAF' : 'Tariff'} amount (₱)`;
+                    aInput.value = existing ? (existing.amount || '') : '';
+                    aInput.setAttribute('aria-label', `${svc.name} amount`);
+
+                    const fInput = document.createElement('input');
+                    fInput.type = 'text';
+                    fInput.inputMode = 'decimal';
+                    fInput.autocomplete = 'off';
+                    fInput.className = 'modern-input js-wiz-fuel';
+                    fInput.placeholder = 'Fuel L (opt.)';
+                    fInput.value = existing ? (existing.fuelFactor || '') : '';
+                    fInput.setAttribute('aria-label', `${svc.name} Fuel liters`);
+
+                    rowEl.append(aInput, fInput);
+                }
+                frag.append(rowEl);
+            });
+            wizEntryRows.append(frag);
+            wizEntryRows.querySelector('input')?.focus();
+        }
+
+        function setAddStep(targetStep) {
+            showWizError('');
+            if (targetStep >= 2) {
+                const { customer, port, terminal } = getWizSelection();
+                if (!customer || !port || !terminal) {
+                    showWizError('Please select a Customer, Port, and Terminal first.');
+                    return;
+                }
+            }
+            if (targetStep >= 3 && selectedServiceIds.size === 0) {
+                showWizError('Please select at least one service to add.');
+                return;
+            }
+
+            addStep = Math.max(1, Math.min(3, targetStep));
+            wizStepPanes.forEach(p => { p.hidden = Number(p.dataset.addPane) !== addStep; });
+            wizStepItems.forEach(item => {
+                const n = Number(item.dataset.addStepIndicator);
+                item.classList.toggle('is-active', n === addStep);
+                item.classList.toggle('is-done', n < addStep);
+            });
+            wizBack.hidden = addStep === 1;
+            wizNext.hidden = addStep === 3;
+            wizCommit.hidden = addStep !== 3;
+            if (addStep === 1) {
+                wizNext.querySelector('span').textContent = 'Next: Select services';
+            } else if (addStep === 2) {
+                wizNext.querySelector('span').textContent = 'Next: Enter rates';
+                renderServiceChoices();
+            } else if (addStep === 3) {
+                renderEntryRows();
+            }
+        }
+
+        wizBack.addEventListener('click', () => setAddStep(addStep - 1));
+        wizNext.addEventListener('click', () => setAddStep(addStep + 1));
+        addModalEl.querySelectorAll('[data-add-goto]').forEach(btn => {
+            btn.addEventListener('click', () => setAddStep(Number(btn.dataset.addGoto)));
+        });
+
+        wizServiceSearch?.addEventListener('input', renderServiceChoices);
+        document.getElementById('addWizSelectCommon')?.addEventListener('click', () => {
+            model.services.forEach(s => {
+                const n = s.name.toUpperCase();
+                if (n === 'DOCKING' || n === 'UNDOCKING') selectedServiceIds.add(s.id);
+            });
+            renderServiceChoices();
+        });
+        document.getElementById('addWizSelectAll')?.addEventListener('click', () => {
+            model.services.forEach(s => selectedServiceIds.add(s.id));
+            renderServiceChoices();
+        });
+        document.getElementById('addWizClearServices')?.addEventListener('click', () => {
+            selectedServiceIds.clear();
+            renderServiceChoices();
+        });
+
+        wizCommit.addEventListener('click', () => {
+            const { customer, port, terminal, vesselType } = getWizSelection();
+            if (!customer || !port || !terminal) return;
+
+            const tDateVal = wizTariffDate?.value || model.asOfDate;
+            const bDateVal = wizBafDate?.value || bafCycleStart(model.asOfDate);
+            const sDateVal = wizSingleDate?.value || model.asOfDate;
+
+            if (isCombined) {
+                if (!validDate(tDateVal)) {
+                    showWizError('Please choose a valid Basic effective date.');
+                    return;
+                }
+                if (!isTuesday(bDateVal)) {
+                    showWizError('BAF effective date must be a Tuesday.');
+                    return;
+                }
+            } else if (!validDate(sDateVal)) {
+                showWizError('Please choose a valid effective date.');
+                return;
+            }
+
+            const entryNodes = Array.from(wizEntryRows.querySelectorAll('.rate-wizard-entry-row'));
+            let addedCount = 0;
+
+            entryNodes.forEach(node => {
+                const serviceId = Number(node.dataset.serviceId);
+                const service = model.services.find(s => s.id === serviceId);
+                if (!service) return;
+
+                const existing = findExistingRow(customer.id, terminal.id, service.id, vesselType);
+                if (isCombined) {
+                    const tVal = normalizeAmount(node.querySelector('.js-wiz-tariff')?.value || '');
+                    const bVal = normalizeAmount(node.querySelector('.js-wiz-baf')?.value || '');
+                    const fVal = (node.querySelector('.js-wiz-fuel')?.value || '').trim();
+                    if (existing) {
+                        if (tVal !== '') { existing.tariffAmount = tVal; existing.tariffEffectiveDate = tDateVal; }
+                        if (bVal !== '') { existing.bafAmount = bVal; existing.bafEffectiveDate = bDateVal; }
+                        if (fVal !== '') { existing.bafFuelFactor = fVal; }
+                    } else {
+                        rows.unshift({
+                            customerId: customer.id, customerCode: customer.code, customerName: customer.name,
+                            portId: port.id, portName: port.name,
+                            terminalId: terminal.id, terminalName: terminal.name,
+                            serviceId: service.id, serviceName: service.name,
+                            vesselType,
+                            tariffEffectiveDate: tDateVal, tariffAmount: tVal, tariffFuelFactor: '',
+                            bafEffectiveDate: bDateVal, bafAmount: bVal, bafFuelFactor: fVal,
+                            isPendingTariff: tVal === '', isPendingBaf: bVal === '', isAdded: true
+                        });
+                    }
+                    addedCount++;
+                } else {
+                    const aVal = normalizeAmount(node.querySelector('.js-wiz-single')?.value || '');
+                    const fVal = (node.querySelector('.js-wiz-fuel')?.value || '').trim();
+                    if (existing) {
+                        if (aVal !== '') { existing.amount = aVal; existing.effectiveDate = sDateVal; }
+                        if (fVal !== '') { existing.fuelFactor = fVal; }
+                    } else {
+                        rows.unshift({
+                            customerId: customer.id, customerCode: customer.code, customerName: customer.name,
+                            portId: port.id, portName: port.name,
+                            terminalId: terminal.id, terminalName: terminal.name,
+                            serviceId: service.id, serviceName: service.name,
+                            vesselType: model.kind === 1 ? vesselType : null,
+                            effectiveDate: sDateVal, amount: aVal, fuelFactor: fVal,
+                            originalAmount: '', originalDate: sDateVal
+                        });
+                    }
+                    addedCount++;
+                }
+            });
+
+            // Filter editor directly to this customer & location so the new rows are immediately visible
+            filters[0].value = String(customer.id);
+            window.refreshModernSelect?.($(filters[0]));
+            filters[1].value = String(port.id);
+            window.refreshModernSelect?.($(filters[1]));
+            const filterTerm = filters[2];
+            filterTerm.replaceChildren(new Option('All terminals', ''));
+            model.terminals.filter(t => t.portId === port.id).forEach(t => filterTerm.add(new Option(t.name, t.id)));
+            filterTerm.value = String(terminal.id);
+            window.refreshModernSelect?.($(filterTerm));
+            filters[3].value = '';
+            window.refreshModernSelect?.($(filters[3]));
+            if (search) search.value = '';
+            if (pendingOnly) pendingOnly.checked = false;
+
+            currentPage = 1;
+            dirty = true;
+            showError('');
+            renderPage();
+
+            const modalInstance = bootstrap.Modal.getInstance(addModalEl);
+            modalInstance?.hide();
+
+            if (typeof ModernAlert !== 'undefined') {
+                ModernAlert.success(`Added ${addedCount} rate row(s) for ${customer.name}. Review below and click Save or Approve when ready.`);
+            }
+        });
+
+        addModalEl.addEventListener('show.bs.modal', () => {
+            selectedServiceIds.clear();
+            if (wizServiceSearch) wizServiceSearch.value = '';
+            if (filters[0].value) {
+                wizCustomer.value = filters[0].value;
+                window.refreshModernSelect?.($(wizCustomer));
+            }
+            if (filters[1].value) {
+                wizPort.value = filters[1].value;
+                window.refreshModernSelect?.($(wizPort));
+                refreshWizTerminals(filters[1].value, filters[2].value);
+            }
+            if (wizBafDate) wizBafDate.value = bafCycleStart(model.asOfDate);
+            setAddStep(1);
+        });
+    }
 
     function collectBatchPayload(action) {
         if (!isCombined) {

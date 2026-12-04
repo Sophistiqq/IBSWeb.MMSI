@@ -89,7 +89,12 @@ namespace IBS.Services.MSAP
             sheet.View.FreezePanes(2, 3);
             sheet.Column(9).Style.Numberformat.Format = "yyyy-mm-dd";
             sheet.Column(10).Style.Numberformat.Format = "#,##0.00";
-            sheet.Column(12).Style.Numberformat.Format = "yyyy-mm-dd hh:mm";
+            if (history)
+            {
+                sheet.Column(12).Style.Numberformat.Format = "yyyy-mm-dd hh:mm";
+            }
+            var fuelFactorColumn = headers.Length;
+            sheet.Column(fuelFactorColumn).Style.Numberformat.Format = "0.##";
             foreach (int column in new[] { 1, 3, 5, 7 })
             {
                 sheet.Column(column).Style.Numberformat.Format = "@";

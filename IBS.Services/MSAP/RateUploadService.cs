@@ -784,10 +784,6 @@ namespace IBS.Services.MSAP
             var allRows = JsonSerializer.Deserialize<List<RateUploadRowViewModel>>(update.RowsJson)!;
             if (!update.SubmittedAt.HasValue)
             {
-                if (update.UploadedByUserId != userId)
-                {
-                    return ServiceResult.Failure("Only the preparer can submit an unsubmitted draft.");
-                }
                 if (ValidateRows(allRows, update.RateKind).Count > 0)
                 {
                     return ServiceResult.Failure("This draft has invalid rows. Create a new draft in the rate editor.");
@@ -806,7 +802,10 @@ namespace IBS.Services.MSAP
                     return ServiceResult.Failure("Select at least one new or changed rate.");
                 }
                 update.SubmittedAt = DateTimeHelper.GetCurrentPhilippineTime();
-                update.UploadedBy = actor.Name.Trim();
+                if (string.IsNullOrWhiteSpace(update.UploadedBy))
+                {
+                    update.UploadedBy = actor.Name.Trim();
+                }
                 update.RowsJson = JsonSerializer.Serialize(allRows);
                 update.ChangedRows = allRows.Count(row => row.Change != "Unchanged");
                 _db.AuditTrails.Add(CreateAudit(actor, update, "Submitted for review", before));

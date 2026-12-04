@@ -7,8 +7,11 @@
     bool submitted = update.SubmittedAt.HasValue;
     bool canEdit = Model.IsOwner && ViewData["CanUpload"] is true && !approved;
     bool canApprove = ViewData["CanApprove"] is true && submitted && !approved && !Model.BaselineChanged;
-    bool canDirectApprove = canEdit && !submitted && !Model.BaselineChanged && ViewData["CanApprove"] is true;
+    bool canDirectApprove = ViewData["CanApprove"] is true && !submitted && !approved && !Model.BaselineChanged;
+    bool canSelectRows = (canEdit || canDirectApprove) && !submitted && !approved && !Model.BaselineChanged;
     var changes = Model.Rows.Where(row => row.Change != "Unchanged").ToList();
+    var newCount = changes.Count(row => !row.ExistingRateId.HasValue);
+    var changedCount = changes.Count - newCount;
     var sourceScheduleIds = Model.Rows
         .Where(row => row.SourceScheduleId.HasValue)
         .Select(row => row.SourceScheduleId!.Value)
@@ -18,136 +21,288 @@
 }
 <link rel="stylesheet" href="~/msap/css/workflow-ui.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/msap/css/rate-maintenance.css" asp-append-version="true" />
-<div class="modern-layout app-ui rate-upload-layout">
+<div class="modern-layout app-ui rate-upload-layout rate-details-page">
+    <header class="ui-page-header rate-upload-header">
+        <nav aria-label="Breadcrumb"><ol class="ui-breadcrumb"><li><a asp-controller="Home" asp-action="Index">MSAP</a></li><li><a asp-action="Index">Rate updates</a></li><li aria-current="page">Review</li></ol></nav>
+        <h1 class="ui-page-title" data-page-header>@update.RateKind rate update</h1>
+        @if (singleScheduleId.HasValue)
+        {
+            <a asp-controller="VesselSchedule" asp-action="Details" asp-route-id="@singleScheduleId.Value" class="modern-btn-secondary ui-page-action">Back to Booking #@singleScheduleId.Value</a>
+        }
+        else
+        {
+            <a asp-action="Index" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
+        }
+        <p class="ui-page-description ui-caption ui-muted">@update.Status · @(approved ? "Selected rates are active." : "Live rates remain unchanged.")</p>
+    </header>
     <partial name="_RateProgress" model="@(approved ? 4 : submitted ? 3 : 2)" />
     <main class="ui-stack rate-upload-content">
-        <header class="ui-page-header">
-            <nav aria-label="Breadcrumb"><ol class="ui-breadcrumb"><li><a asp-controller="Home" asp-action="Index">MSAP</a></li><li><a asp-action="Index">Rate updates</a></li><li aria-current="page">Review</li></ol></nav>
-            <h1 class="ui-page-title" data-page-header>@update.RateKind rate update</h1>
-            @if (singleScheduleId.HasValue)
-            {
-                <a asp-controller="VesselSchedule" asp-action="Details" asp-route-id="@singleScheduleId.Value" class="modern-btn-secondary ui-page-action">Back to Booking #@singleScheduleId.Value</a>
-            }
-            else
-            {
-                <a asp-action="Index" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
-            }
-            <p class="ui-page-description ui-caption ui-muted">@update.Status · @(approved ? "Selected rates are active." : "Live rates remain unchanged.")</p>
-        </header>
-        <section class="ui-panel rate-upload-meta">
-            <div class="ui-field"><span class="ui-caption ui-muted">Company / table</span><strong>MMSI / @update.RateKind</strong></div>
-            <div class="ui-field"><span class="ui-caption ui-muted">Prepared by</span><strong>@update.UploadedBy</strong><span class="ui-caption ui-muted">@update.UploadedAt.ToString("dd MMM yyyy, HH:mm") Philippine time</span></div>
-            <div class="ui-field"><span class="ui-caption ui-muted">@(approved ? "Approved by" : "Status")</span><strong>@(approved ? update.ApprovedBy : update.Status)</strong>@if (approved) { <span class="ui-caption ui-muted">@(update.ApprovedAt!.Value.ToString("dd MMM yyyy, HH:mm"))</span> }</div>
+
+        <section class="ui-panel rate-upload-meta rate-upload-meta--compact">
+            <div class="rate-meta-chip"><span class="ui-caption ui-muted">Table</span><strong>MMSI / @update.RateKind</strong></div>
+            <div class="rate-meta-chip"><span class="ui-caption ui-muted">Prepared by</span><strong>@update.UploadedBy</strong> <span class="ui-caption ui-muted">· @update.UploadedAt.ToString("dd MMM yyyy, HH:mm")</span></div>
+            <div class="rate-meta-chip"><span class="ui-caption ui-muted">@(approved ? "Approved by" : "Status")</span><strong>@(approved ? update.ApprovedBy : update.Status)</strong>@if (approved) { <span class="ui-caption ui-muted">· @(update.ApprovedAt!.Value.ToString("dd MMM yyyy, HH:mm"))</span> }</div>
         </section>
+
         @if (Model.BaselineChanged)
         {
-            <section class="ui-panel rate-change-notice ui-critical" role="alert"><h2 class="ui-section-title">Stored rates changed after this comparison was prepared</h2><p class="ui-body">The preparer must refresh the comparison, review the latest values and submit again before approval.</p></section>
+            <section class="ui-panel rate-change-notice ui-critical" role="alert"><h2 class="ui-section-title">Stored rates changed after this comparison was prepared</h2><p class="ui-body mb-0">The preparer must refresh the comparison, review the latest values and submit again before approval.</p></section>
         }
+
         <form id="rateSubmit" asp-action="Submit" method="post" hidden><input type="hidden" name="id" value="@update.RateUploadId" /></form>
-        <section class="ui-panel ui-stack">
-            <div class="rate-upload-heading"><h2 class="ui-section-title">Compare current and proposed amounts</h2><span class="ui-caption ui-muted">@changes.Count new / changed · @(Model.Rows.Count - changes.Count) unchanged hidden</span></div>
-            <div class="rate-comparison-legend"><span class="rate-legend-changed">Yellow: changed amount</span><span class="rate-legend-new">Blue: new amount or date</span></div>
-            <div class="rate-table-scroll">
-                <table class="modern-table rate-comparison-table ui-table">
-                    <thead><tr><th scope="col">Include / change</th><th scope="col">Customer / service</th><th scope="col">Effective date</th><th scope="col">Previous @update.RateKind amount</th><th scope="col">Proposed @update.RateKind amount</th></tr></thead>
+
+        <section class="ui-panel ui-stack rate-comparison-panel">
+            <div class="rate-upload-heading">
+                <div class="rate-comparison-title-row">
+                    <h2 class="ui-section-title mb-0">Compare current and proposed amounts</h2>
+                    <div class="rate-comparison-legend">
+                        <span class="rate-legend-changed">Changed (@changedCount)</span>
+                        <span class="rate-legend-new">New (@newCount)</span>
+                    </div>
+                </div>
+                <span class="ui-caption ui-muted" id="rateCompareCount">@changes.Count new / changed · @(Model.Rows.Count - changes.Count) unchanged hidden</span>
+            </div>
+
+            @if (changes.Count > 0)
+            {
+                <div class="rate-comparison-toolbar">
+                    <input id="rateCompareSearch" type="search" class="modern-input fuel-input-compact" placeholder="Filter customer, port, terminal, or service..." />
+                    <div class="fuel-kind-pills" role="group" aria-label="Change type filter">
+                        <button type="button" class="fuel-pill active" data-compare-filter="all">All (@changes.Count)</button>
+                        <button type="button" class="fuel-pill" data-compare-filter="changed">Changed (@changedCount)</button>
+                        <button type="button" class="fuel-pill" data-compare-filter="new">New (@newCount)</button>
+                    </div>
+                </div>
+            }
+
+            <div class="rate-table-scroll rate-comparison-scroll">
+                <table class="modern-table rate-comparison-table ui-table" id="rateComparisonTable">
+                    <thead>
+                        <tr>
+                            <th scope="col" class="rate-col-include">
+                                @if (canSelectRows && changes.Count > 0)
+                                {
+                                    <label class="rate-select-all-label">
+                                        <input type="checkbox" id="rateCompareSelectAll" checked aria-label="Select all visible rows" />
+                                        <span>Include</span>
+                                    </label>
+                                }
+                                else
+                                {
+                                    <span>Include</span>
+                                }
+                            </th>
+                            <th scope="col">Customer &amp; service</th>
+                            <th scope="col">Effective date</th>
+                            <th scope="col" class="text-end">Previous</th>
+                            <th scope="col" class="text-end">Proposed</th>
+                        </tr>
+                    </thead>
                     <tbody>
                     @foreach (var row in changes)
                     {
-                        <tr class="@(!row.ExistingRateId.HasValue ? "rate-row-new" : "rate-row-changed")">
+                        var isNew = !row.ExistingRateId.HasValue;
+                        var searchText = $"{row.CustomerName} {row.PortName} {row.TerminalName} {row.ServiceName} {(update.RateKind == RateTableKind.Tariff ? MsapConstants.FormatTariffVesselType(row.VesselType) : "")}".ToLowerInvariant();
+                        <tr class="@(isNew ? "rate-row-new" : "rate-row-changed")" data-compare-row data-change-type="@(isNew ? "new" : "changed")" data-search="@searchText">
                             <td>
-                                @if (canEdit && !submitted && !Model.BaselineChanged) { <input type="checkbox" name="selectedRows" value="@row.RowNumber" form="rateSubmit" checked="@row.Selected" aria-label="Include row @row.RowNumber" /> }
-                                else { <span>@(row.Selected ? "Included" : "Not included")</span> }
-                                <small>@(!row.ExistingRateId.HasValue ? "New dated rate" : "Correction")</small>
+                                @if (canSelectRows)
+                                {
+                                    <input type="checkbox" name="selectedRows" value="@row.RowNumber" form="rateSubmit" checked="@row.Selected" class="js-compare-cb" aria-label="Include row @row.RowNumber" />
+                                }
+                                else
+                                {
+                                    <span>@(row.Selected ? "Included" : "Excluded")</span>
+                                }
+                                <small>@(isNew ? "New" : "Correction")</small>
                             </td>
-                            <td><strong>@row.CustomerName</strong><small>@row.PortName / @row.TerminalName</small><small>@row.ServiceName@(update.RateKind == RateTableKind.Tariff ? $" · {MsapConstants.FormatTariffVesselType(row.VesselType)}" : "")</small>
+                            <td>
+                                <strong>@row.CustomerName</strong>
+                                <small>@row.PortName / @row.TerminalName · @row.ServiceName@(update.RateKind == RateTableKind.Tariff ? $" ({MsapConstants.FormatTariffVesselType(row.VesselType)})" : "")</small>
                                 @if (!string.IsNullOrEmpty(row.LegacySourceId))
                                 {
-                                    <small>Imported source #@row.LegacySourceId · legacy vessel type @(row.LegacyVesselType ?? "not supplied") · rate scope @(MsapConstants.FormatTariffVesselType(row.VesselType)).</small>
+                                    <small>Imported source #@row.LegacySourceId · legacy vessel type @(row.LegacyVesselType ?? "not supplied") · scope @(MsapConstants.FormatTariffVesselType(row.VesselType)).</small>
                                 }
                             </td>
-                            <td><strong>@row.EffectiveDate.ToString("dd MMM yyyy")</strong><small>Previous: @(row.BaselineDate?.ToString("dd MMM yyyy") ?? "None")</small></td>
+                            <td>
+                                <strong>@row.EffectiveDate.ToString("dd MMM yyyy")</strong>
+                                <small>Prev: @(row.BaselineDate?.ToString("dd MMM yyyy") ?? "None")</small>
+                            </td>
                             <partial name="_RateAmountComparison" model="@((row.StoredAmount, row.Amount.GetValueOrDefault()))" />
                         </tr>
                     }
-                    @if (changes.Count == 0) { <tr><td colspan="5">There are no changed amounts or new dated entries to submit.</td></tr> }
+                    @if (changes.Count == 0)
+                    {
+                        <tr><td colspan="5" class="ui-caption ui-muted">There are no changed amounts or new dated entries to submit.</td></tr>
+                    }
                     </tbody>
                 </table>
             </div>
-            <p class="ui-caption ui-muted">New dates retain earlier rates. Corrections update only the selected dated entry. Unselected or omitted rows are retained. Approved updates keep this comparison as audit evidence.</p>
         </section>
+
         @if (approved)
         {
             <section class="ui-panel ui-stack">
                 <h2 class="ui-section-title">Unbilled tickets to review</h2>
-                <p class="ui-caption ui-muted">Saved amounts remain unchanged. Open each ticket to compare and explicitly apply the current service-date charges. Manual @(update.RateKind == RateTableKind.Tariff ? "Basic" : "BAF") overrides and COS with billing are excluded.</p>
-                @if (Model.ImpactLimitReached) { <p class="ui-body">This list checks the latest 200 candidate tickets. Older jobs still check current rates when opened or billed.</p> }
-                <div class="rate-table-scroll"><table class="modern-table ui-table">
-                    <thead><tr><th>COS / ticket</th><th>Saved @update.RateKind rate</th><th>Applicable @update.RateKind rate</th><th>Action</th></tr></thead>
-                    <tbody>
-                    @foreach (var ticket in Model.AffectedTickets)
-                    {
-                        <tr class="ui-attention"><td>@ticket.CosNumber / @ticket.TicketNumber</td><td>@(ticket.HasSavedCharges ? (update.RateKind == RateTableKind.Tariff ? ticket.SavedTariffRate : ticket.SavedBafRate).ToString("N2") : "Pending")</td><td>@((update.RateKind == RateTableKind.Tariff ? ticket.ProposedTariffRate : ticket.ProposedBafRate).ToString("N2"))</td><td>@if (ViewData["CanReviewTickets"] is true) { <a asp-controller="CustomerOrderSlip" asp-action="Details" asp-route-id="@ticket.CustomerOrderSlipId" asp-route-dispatchTicketId="@ticket.DispatchTicketId">Review ticket</a> } else { <span>Operations review required</span> }</td></tr>
-                    }
-                    @if (Model.AffectedTickets.Count == 0) { <tr><td colspan="4">No affected tickets found in the checked unbilled jobs.</td></tr> }
-                    </tbody>
-                </table></div>
+                <p class="ui-caption ui-muted mb-0">Saved amounts remain unchanged. Open each ticket to compare and explicitly apply the current service-date charges. Manual @(update.RateKind == RateTableKind.Tariff ? "Basic" : "BAF") overrides and COS with billing are excluded.</p>
+                @if (Model.ImpactLimitReached) { <p class="ui-body mb-0">This list checks the latest 200 candidate tickets. Older jobs still check current rates when opened or billed.</p> }
+                <div class="rate-table-scroll rate-comparison-scroll">
+                    <table class="modern-table ui-table">
+                        <thead><tr><th>COS / ticket</th><th>Saved @update.RateKind rate</th><th>Applicable @update.RateKind rate</th><th>Action</th></tr></thead>
+                        <tbody>
+                        @foreach (var ticket in Model.AffectedTickets)
+                        {
+                            <tr class="ui-attention">
+                                <td>@ticket.CosNumber / @ticket.TicketNumber</td>
+                                <td>@(ticket.HasSavedCharges ? (update.RateKind == RateTableKind.Tariff ? ticket.SavedTariffRate : ticket.SavedBafRate).ToString("N2") : "Pending")</td>
+                                <td>@((update.RateKind == RateTableKind.Tariff ? ticket.ProposedTariffRate : ticket.ProposedBafRate).ToString("N2"))</td>
+                                <td>@if (ViewData["CanReviewTickets"] is true) { <a asp-controller="CustomerOrderSlip" asp-action="Details" asp-route-id="@ticket.CustomerOrderSlipId" asp-route-dispatchTicketId="@ticket.DispatchTicketId">Review ticket</a> } else { <span>Operations review required</span> }</td>
+                            </tr>
+                        }
+                        @if (Model.AffectedTickets.Count == 0)
+                        {
+                            <tr><td colspan="4" class="ui-caption ui-muted">No affected tickets found in the checked unbilled jobs.</td></tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
             </section>
         }
-        <section class="ui-panel ui-stack rate-review-notes">
-            <h2 class="ui-section-title">Ticket charges and billing</h2>
-            <p class="ui-body">Approval activates rates for the applicable service dates and automatically recalculates eligible unbilled tickets without a prepared billing.</p>
-            <p class="ui-caption ui-muted">Existing prepared bills, posted records, and approved manual tariff overrides are left unchanged; any changes after billing preparation go through Adjust Billing.</p>
-            @if (update.RateKind == RateTableKind.BAF) { <p class="ui-caption ui-muted">Per hour uses billable hours. Per Move, Lumpsum and Industry apply the final BAF amount once per service entry. Existing COS discounts and tax rules still apply.</p> }
-        </section>
-        <div class="rate-upload-actions">
-            @if (singleScheduleId.HasValue)
-            {
-                <a asp-controller="VesselSchedule" asp-action="Details" asp-route-id="@singleScheduleId.Value" class="modern-btn-secondary">Back to Booking #@singleScheduleId.Value</a>
-            }
-            @if (canEdit && Model.BaselineChanged)
-            {
-                <form asp-action="Refresh" method="post"><input type="hidden" name="id" value="@update.RateUploadId" /><button type="submit" class="modern-btn-secondary">Refresh comparison and return to draft</button></form>
-            }
-            else if (canEdit && !submitted)
-            {
-                <a asp-action="Editor" asp-route-id="@update.RateUploadId" asp-route-kind="@update.RateKind" asp-route-scheduleId="@singleScheduleId" class="modern-btn-secondary">Edit draft</a>
-                @if (changes.Count > 0)
+
+        <details class="ui-panel rate-exports-disclosure rate-review-notes-disclosure">
+            <summary class="rate-exports-summary">
+                <span class="material-symbols-outlined" aria-hidden="true">info</span>
+                <span>Notes on ticket charges, billing &amp; audit trail</span>
+            </summary>
+            <div class="ui-stack rate-review-notes-body">
+                <p class="ui-caption ui-muted mb-0">New dates retain earlier rates. Corrections update only the selected dated entry. Unselected or omitted rows are retained. Approved updates keep this comparison as audit evidence.</p>
+                <p class="ui-caption ui-muted mb-0">Approval activates rates for the applicable service dates and automatically recalculates eligible unbilled tickets without a prepared billing. Existing prepared bills, posted records, and approved manual tariff overrides are left unchanged.</p>
+                @if (update.RateKind == RateTableKind.BAF)
                 {
-                    @if (canDirectApprove)
+                    <p class="ui-caption ui-muted mb-0">Per hour uses billable hours. Per Move, Lumpsum and Industry apply the final BAF amount once per service entry. Existing COS discounts and tax rules still apply.</p>
+                }
+            </div>
+        </details>
+
+        <footer class="fuel-sticky-footer rate-review-sticky-footer">
+            <span class="ui-caption ui-muted" id="rateReviewFooterSummary">
+                @changes.Count(r => r.Selected) of @changes.Count change(s) included
+            </span>
+            <div class="rate-upload-actions fuel-footer-actions">
+                @if (singleScheduleId.HasValue)
+                {
+                    <a asp-controller="VesselSchedule" asp-action="Details" asp-route-id="@singleScheduleId.Value" class="modern-btn-secondary">Back to Booking #@singleScheduleId.Value</a>
+                }
+                @if (canEdit && Model.BaselineChanged)
+                {
+                    <form asp-action="Refresh" method="post"><input type="hidden" name="id" value="@update.RateUploadId" /><button type="submit" class="modern-btn-secondary">Refresh comparison and return to draft</button></form>
+                }
+                else
+                {
+                    @if (canEdit && !submitted)
                     {
-                        <button type="submit" form="rateSubmit" formaction="@Url.Action("SubmitAndApprove")" class="modern-btn-primary" data-confirm="Approve selected @update.RateKind rates?" data-description="Selected rates will become active immediately." data-confirm-button="Approve rates">Approve selected rates</button>
+                        <a asp-action="Editor" asp-route-id="@update.RateUploadId" asp-route-kind="@update.RateKind" asp-route-scheduleId="@singleScheduleId" class="modern-btn-secondary">Edit draft</a>
                     }
-                    else
+                    @if (changes.Count > 0)
                     {
-                        <button type="submit" form="rateSubmit" class="modern-btn-primary">Submit for approval</button>
+                        @if (canDirectApprove)
+                        {
+                            <button type="submit" form="rateSubmit" formaction="@Url.Action("SubmitAndApprove")" class="modern-btn-primary" data-confirm="Approve selected @update.RateKind rates?" data-description="Selected rates will become active immediately." data-confirm-button="Approve rates">Approve selected rates</button>
+                        }
+                        else if (canEdit && !submitted)
+                        {
+                            <button type="submit" form="rateSubmit" class="modern-btn-primary">Submit for approval</button>
+                        }
                     }
                 }
-            }
-            @if (canApprove)
-            {
-                <form asp-action="Approve" method="post" class="rate-confirm-form" data-confirm="Approve selected @update.RateKind rates?" data-description="Only included rates will become active. Existing ticket and billing amounts remain unchanged."><input type="hidden" name="id" value="@update.RateUploadId" /><button type="submit" class="modern-btn-primary">Approve selected rates</button></form>
-            }
-        </div>
+                @if (canApprove)
+                {
+                    <form asp-action="Approve" method="post" class="rate-confirm-form" data-confirm="Approve selected @update.RateKind rates?" data-description="Only included rates will become active. Existing ticket and billing amounts remain unchanged."><input type="hidden" name="id" value="@update.RateUploadId" /><button type="submit" class="modern-btn-primary">Approve selected rates</button></form>
+                }
+            </div>
+        </footer>
     </main>
 </div>
 @section Scripts {
     <script>
-        document.querySelectorAll('#rateSubmit, .rate-confirm-form').forEach(form => form.addEventListener('submit', async function (event) {
-            event.preventDefault();
-            const submitter = event.submitter;
-            const confirmTitle = submitter?.dataset.confirm || this.dataset.confirm || 'Save rates for reviewing?';
-            const confirmText = submitter?.dataset.description || this.dataset.description || 'Included changes will be submitted for approval. Live rates remain unchanged.';
-            const confirmButton = submitter?.dataset.confirmButton || (this.dataset.confirm ? 'Approve rates' : 'Save for reviewing');
-            const result = await ModernAlert.confirm({ title: confirmTitle, text: confirmText, confirmText: confirmButton, cancelText: 'Keep reviewing' });
-            if (result.isConfirmed) {
-                const actionOverride = submitter?.getAttribute('formaction');
-                if (actionOverride) {
-                    this.action = actionOverride;
+        (() => {
+            'use strict';
+            const searchInput = document.getElementById('rateCompareSearch');
+            const filterBtns = Array.from(document.querySelectorAll('[data-compare-filter]'));
+            const rows = Array.from(document.querySelectorAll('[data-compare-row]'));
+            const selectAllCb = document.getElementById('rateCompareSelectAll');
+            const countEl = document.getElementById('rateCompareCount');
+            const footerSummaryEl = document.getElementById('rateReviewFooterSummary');
+            const totalHiddenUnchanged = @(Model.Rows.Count - changes.Count);
+            let activeFilter = 'all';
+
+            function updateSelectionSummary() {
+                const allCbs = Array.from(document.querySelectorAll('.js-compare-cb'));
+                if (allCbs.length > 0 && footerSummaryEl) {
+                    const checked = allCbs.filter(cb => cb.checked).length;
+                    footerSummaryEl.textContent = `${checked} of ${allCbs.length} change(s) included`;
                 }
-                const button = submitter || document.querySelector('[form="rateSubmit"]:is(button)') || this.querySelector('button');
-                if (button) button.disabled = true;
-                HTMLFormElement.prototype.submit.call(this);
+                if (selectAllCb) {
+                    const visibleCbs = rows.filter(r => !r.hidden).map(r => r.querySelector('.js-compare-cb')).filter(Boolean);
+                    const visChecked = visibleCbs.filter(cb => cb.checked).length;
+                    selectAllCb.checked = visibleCbs.length > 0 && visChecked === visibleCbs.length;
+                    selectAllCb.indeterminate = visChecked > 0 && visChecked < visibleCbs.length;
+                }
             }
-        }));
+
+            function applyFilters() {
+                const q = (searchInput?.value || '').trim().toLowerCase();
+                let visible = 0;
+                rows.forEach(tr => {
+                    const matchesType = activeFilter === 'all' || tr.dataset.changeType === activeFilter;
+                    const matchesText = !q || (tr.dataset.search || '').includes(q);
+                    tr.hidden = !(matchesType && matchesText);
+                    if (!tr.hidden) visible++;
+                });
+                if (countEl) {
+                    countEl.textContent = `Showing ${visible} of ${rows.length} new / changed · ${totalHiddenUnchanged} unchanged hidden`;
+                }
+                updateSelectionSummary();
+            }
+
+            searchInput?.addEventListener('input', applyFilters);
+            filterBtns.forEach(btn => btn.addEventListener('click', () => {
+                activeFilter = btn.dataset.compareFilter || 'all';
+                filterBtns.forEach(b => b.classList.toggle('active', b === btn));
+                applyFilters();
+            }));
+
+            selectAllCb?.addEventListener('change', () => {
+                const checked = selectAllCb.checked;
+                rows.filter(r => !r.hidden).forEach(r => {
+                    const cb = r.querySelector('.js-compare-cb');
+                    if (cb) cb.checked = checked;
+                });
+                updateSelectionSummary();
+            });
+
+            document.querySelectorAll('.js-compare-cb').forEach(cb => {
+                cb.addEventListener('change', updateSelectionSummary);
+            });
+
+            document.querySelectorAll('#rateSubmit, .rate-confirm-form').forEach(form => form.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                const submitter = event.submitter;
+                const confirmTitle = submitter?.dataset.confirm || this.dataset.confirm || 'Save rates for reviewing?';
+                const confirmText = submitter?.dataset.description || this.dataset.description || 'Included changes will be submitted for approval. Live rates remain unchanged.';
+                const confirmButton = submitter?.dataset.confirmButton || (this.dataset.confirm ? 'Approve rates' : 'Save for reviewing');
+                const result = await ModernAlert.confirm({ title: confirmTitle, text: confirmText, confirmText: confirmButton, cancelText: 'Keep reviewing' });
+                if (result.isConfirmed) {
+                    const actionOverride = submitter?.getAttribute('formaction');
+                    if (actionOverride) {
+                        this.action = actionOverride;
+                    }
+                    const button = submitter || document.querySelector('[form="rateSubmit"]:is(button)') || this.querySelector('button');
+                    if (button) button.disabled = true;
+                    HTMLFormElement.prototype.submit.call(this);
+                }
+            }));
+
+            updateSelectionSummary();
+        })();
     </script>
 }

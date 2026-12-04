@@ -332,11 +332,6 @@ namespace IBSWeb.Areas.MSAP.Controllers
         [RequestFormLimits(ValueCountLimit = 10010)]
         public async Task<IActionResult> SubmitAndApprove(Guid id, int[] selectedRows, CancellationToken ct)
         {
-            if (!await _access.HasAccessAsync(UserId, ProcedureEnum.ManageRates))
-            {
-                return Forbid();
-            }
-
             try
             {
                 var result = await _rates.SubmitAndApproveAsync(id, selectedRows, UserId, ct);

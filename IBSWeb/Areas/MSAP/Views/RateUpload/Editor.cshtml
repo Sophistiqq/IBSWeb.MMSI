@@ -1,8 +1,9 @@
 @model RateEditorViewModel
 @{
     var isCombined = string.Equals(Model.Mode, "combined", StringComparison.OrdinalIgnoreCase);
-    var hasPendingBookingRates = Model.ScheduleId.HasValue && Model.CombinedRows.Any(r => r.SourceScheduleId == Model.ScheduleId && (r.IsPendingTariff || r.IsPendingBaf));
-    ViewData["Title"] = isCombined ? "Combined Basic & BAF rate editor" : $"{Model.Kind} rate editor";
+    var isScheduleFocus = Model.ScheduleId.HasValue;
+    var hasPendingBookingRates = isScheduleFocus && Model.CombinedRows.Any(r => r.SourceScheduleId == Model.ScheduleId && (r.IsPendingTariff || r.IsPendingBaf));
+    ViewData["Title"] = isScheduleFocus ? $"Booking #{Model.ScheduleId} rates" : isCombined ? "Basic & BAF rates" : $"{Model.Kind} rates";
     ViewData["IsFullWidth"] = true;
     var canEdit = ViewData["CanEditRates"] is true;
     var canApprove = ViewData["CanApproveRates"] is true;
@@ -10,7 +11,7 @@
 <link rel="stylesheet" href="~/msap/css/workflow-ui.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/msap/css/rate-maintenance.css" asp-append-version="true" />
 <div class="modern-layout">
-    <main class="app-ui rate-workspace ui-stack" id="rateEditor"
+    <main class="app-ui rate-workspace ui-stack @(isScheduleFocus ? "is-schedule-focus" : "")" id="rateEditor"
           data-mode="@Model.Mode"
           data-save-url="@Url.Action("SaveDraft")"
           data-preview-url="@Url.Action("PreviewBatch")"
@@ -19,106 +20,180 @@
           data-can-edit="@canEdit.ToString().ToLowerInvariant()"
           data-can-approve="@canApprove.ToString().ToLowerInvariant()">
         <header class="ui-page-header">
-            <nav aria-label="Breadcrumb"><ol class="ui-breadcrumb"><li><a asp-controller="Home" asp-action="Index">MSAP</a></li><li><a asp-action="Index">Rate updates</a></li><li aria-current="page">Rate editor</li></ol></nav>
-            <h1 class="ui-page-title" data-page-header>@(isCombined ? "Basic & BAF rates" : $"{Model.Kind} rates")</h1>
+            <nav aria-label="Breadcrumb">
+                <ol class="ui-breadcrumb">
+                    <li><a asp-controller="Home" asp-action="Index">MSAP</a></li>
+                    <li><a asp-action="Index">Rate updates</a></li>
+                    <li aria-current="page">@(isScheduleFocus ? $"Booking #{Model.ScheduleId}" : "Rate editor")</li>
+                </ol>
+            </nav>
+            <h1 class="ui-page-title" data-page-header>@(isScheduleFocus ? $"Set rates for Booking #{Model.ScheduleId}" : isCombined ? "Basic & BAF rates" : $"{Model.Kind} rates")</h1>
             <div class="rate-upload-actions ui-page-action">
+                @if (canEdit && !isScheduleFocus)
+                {
+                    <button type="button" id="openAddRatesWizardBtn" class="modern-btn-primary" data-bs-toggle="modal" data-bs-target="#addRatesWizardModal">
+                        <span class="material-symbols-outlined" aria-hidden="true">add</span> Add new rates
+                    </button>
+                }
                 @if (!string.IsNullOrEmpty(Model.ReturnUrl))
                 {
-                    <a href="@Model.ReturnUrl" class="modern-btn-secondary">Back to Booking #@Model.ScheduleId</a>
+                    <a href="@Model.ReturnUrl" class="modern-btn-secondary">
+                        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Back to Booking #@Model.ScheduleId
+                    </a>
                 }
-                <a asp-action="Index" class="modern-btn-secondary">Rate updates / approvals</a>
+                else
+                {
+                    <a asp-action="Index" class="modern-btn-secondary">Rate updates</a>
+                }
             </div>
             <p class="ui-page-description ui-caption ui-muted">
-                @(isCombined
-                    ? "Manage Basic (Tariff) and weekly BAF rates side-by-side without switching tabs."
-                    : Model.Kind == RateTableKind.BAF
-                        ? "Enter the final calculated BAF amount. Charging follows the approved COS method."
-                        : "Maintain base service charges independently of BAF.")
-                @(canEdit ? " Drafts and review submissions leave live rates unchanged until approved." : " View and export access only.")
+                @(isScheduleFocus
+                    ? "Enter the missing Basic (Tariff) and weekly BAF rates for this booking below, then save to return."
+                    : isCombined
+                        ? "Edit Basic (Tariff) and weekly BAF rates side-by-side."
+                        : Model.Kind == RateTableKind.BAF
+                            ? "Enter the final calculated BAF amount (Tuesday–Monday cycle)."
+                            : "Maintain base service charges independently of BAF.")
+                @(canEdit ? " Live rates stay unchanged until approved." : " View and export access only.")
             </p>
         </header>
 
-        @if (Model.ScheduleId.HasValue)
+        @if (isScheduleFocus)
         {
             <section class="ui-panel @(hasPendingBookingRates ? "ui-attention" : "") rate-schedule-banner" aria-label="Schedule context">
                 <div>
                     <strong>@Model.ScheduleLabel</strong>
                     <span class="ui-caption ui-muted">
                         @(hasPendingBookingRates
-                            ? " · Missing or unestablished service rates for this booking are shown at the top."
-                            : " · All service rates for this booking already match the rate tables. Showing existing rates if corrections are needed.")
+                            ? " · Missing or unestablished rates for this booking are highlighted below."
+                            : " · All service rates for this booking already match the rate tables. You can still adjust them below if needed.")
                     </span>
                 </div>
-                @if (!string.IsNullOrEmpty(Model.ReturnUrl))
-                {
-                    <a href="@Model.ReturnUrl" class="modern-btn-secondary">Return to schedule</a>
-                }
+                <div class="rate-schedule-banner-actions">
+                    <button type="button" id="rateToggleFullWorkspace" class="modern-btn-secondary" aria-expanded="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">tune</span> Show all rates &amp; filters
+                    </button>
+                </div>
             </section>
         }
 
-        @if (!Model.Id.HasValue)
-        {
-            <nav class="rate-list-filters" aria-label="Rate table">
-                <a asp-action="Editor" asp-route-mode="combined" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" asp-route-scheduleId="@Model.ScheduleId" asp-route-customerId="@Model.SelectedCustomerId" asp-route-portId="@Model.SelectedPortId" asp-route-terminalId="@Model.SelectedTerminalId" asp-route-serviceId="@Model.SelectedServiceId" asp-route-returnUrl="@Model.ReturnUrl" class="modern-btn-secondary" aria-current="@(isCombined ? "page" : null)">Combined (Basic &amp; BAF)</a>
-                <a asp-action="Editor" asp-route-kind="Tariff" asp-route-mode="single" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" asp-route-scheduleId="@Model.ScheduleId" asp-route-customerId="@Model.SelectedCustomerId" asp-route-portId="@Model.SelectedPortId" asp-route-terminalId="@Model.SelectedTerminalId" asp-route-serviceId="@Model.SelectedServiceId" asp-route-amount="@Model.InitialAmount" asp-route-returnUrl="@Model.ReturnUrl" class="modern-btn-secondary" aria-current="@(!isCombined && Model.Kind == RateTableKind.Tariff ? "page" : null)">Tariff rates</a>
-                <a asp-action="Editor" asp-route-kind="BAF" asp-route-mode="single" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" asp-route-scheduleId="@Model.ScheduleId" asp-route-customerId="@Model.SelectedCustomerId" asp-route-portId="@Model.SelectedPortId" asp-route-terminalId="@Model.SelectedTerminalId" asp-route-serviceId="@Model.SelectedServiceId" asp-route-amount="@Model.InitialAmount" asp-route-returnUrl="@Model.ReturnUrl" class="modern-btn-secondary" aria-current="@(!isCombined && Model.Kind == RateTableKind.BAF ? "page" : null)">BAF rates</a>
-            </nav>
-        }
+        <div id="rateWorkspaceControls" class="ui-stack" @(isScheduleFocus ? "hidden" : null)>
+            @if (!Model.Id.HasValue)
+            {
+                <nav class="rate-list-filters" aria-label="Rate table">
+                    <a asp-action="Editor" asp-route-mode="combined" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" asp-route-scheduleId="@Model.ScheduleId" asp-route-customerId="@Model.SelectedCustomerId" asp-route-portId="@Model.SelectedPortId" asp-route-terminalId="@Model.SelectedTerminalId" asp-route-serviceId="@Model.SelectedServiceId" asp-route-returnUrl="@Model.ReturnUrl" class="modern-btn-secondary" aria-current="@(isCombined ? "page" : null)">Combined (Basic &amp; BAF)</a>
+                    <a asp-action="Editor" asp-route-kind="Tariff" asp-route-mode="single" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" asp-route-scheduleId="@Model.ScheduleId" asp-route-customerId="@Model.SelectedCustomerId" asp-route-portId="@Model.SelectedPortId" asp-route-terminalId="@Model.SelectedTerminalId" asp-route-serviceId="@Model.SelectedServiceId" asp-route-amount="@Model.InitialAmount" asp-route-returnUrl="@Model.ReturnUrl" class="modern-btn-secondary" aria-current="@(!isCombined && Model.Kind == RateTableKind.Tariff ? "page" : null)">Tariff only</a>
+                    <a asp-action="Editor" asp-route-kind="BAF" asp-route-mode="single" asp-route-asOfDate="@Model.AsOfDate.ToString("yyyy-MM-dd")" asp-route-scheduleId="@Model.ScheduleId" asp-route-customerId="@Model.SelectedCustomerId" asp-route-portId="@Model.SelectedPortId" asp-route-terminalId="@Model.SelectedTerminalId" asp-route-serviceId="@Model.SelectedServiceId" asp-route-amount="@Model.InitialAmount" asp-route-returnUrl="@Model.ReturnUrl" class="modern-btn-secondary" aria-current="@(!isCombined && Model.Kind == RateTableKind.BAF ? "page" : null)">BAF only</a>
+                </nav>
+            }
 
-        @if (isCombined || Model.Kind == RateTableKind.BAF)
-        {
-            <p class="ui-caption ui-muted">BAF coverage runs Tuesday through Monday by actual service date. Add and approve a dated entry for each applicable service week, even if the amount stays the same (0 is valid for Zero BAF).</p>
-        }
+            <section class="ui-panel ui-stack rate-filter-panel">
+                <div class="rate-editor-filters-primary">
+                    <div class="ui-field">
+                        <label class="ui-label" for="rateSearch">Search</label>
+                        <input id="rateSearch" type="search" class="modern-input" placeholder="Search customer, port, terminal, or service..." />
+                    </div>
+                    <div class="ui-field">
+                        <label class="ui-label" for="rateCustomer">Customer</label>
+                        <select id="rateCustomer" class="js-modern-select">
+                            <option value="">All customers</option>
+                            @foreach (var item in Model.Customers)
+                            {
+                                <option value="@item.Id" selected="@(item.Id == Model.SelectedCustomerId)">@item.Code - @item.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="ui-field">
+                        <label class="ui-label" for="ratePort">Port</label>
+                        <select id="ratePort" class="js-modern-select">
+                            <option value="">All ports</option>
+                            @foreach (var item in Model.Ports)
+                            {
+                                <option value="@item.Id" selected="@(item.Id == Model.SelectedPortId)">@item.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <button type="button" id="rateToggleMoreFilters" class="modern-btn-secondary rate-more-filters-btn" aria-expanded="false" aria-controls="rateMoreFiltersRow">
+                        <span class="material-symbols-outlined" aria-hidden="true">filter_list</span> More filters
+                    </button>
+                </div>
 
-        <section class="ui-panel ui-stack">
-            <div class="rate-editor-filters">
-                <div class="ui-field"><label class="ui-label" for="rateCustomer">Customer</label><select id="rateCustomer" class="js-modern-select"><option value="">All customers</option>@foreach (var item in Model.Customers) { <option value="@item.Id" selected="@(item.Id == Model.SelectedCustomerId)">@item.Code - @item.Name</option> }</select></div>
-                <div class="ui-field"><label class="ui-label" for="ratePort">Port</label><select id="ratePort" class="js-modern-select"><option value="">All ports</option>@foreach (var item in Model.Ports) { <option value="@item.Id" selected="@(item.Id == Model.SelectedPortId)">@item.Name</option> }</select></div>
-                <div class="ui-field"><label class="ui-label" for="rateTerminal">Terminal</label><select id="rateTerminal" class="js-modern-select"><option value="">All terminals</option>@foreach (var item in Model.Terminals) { <option value="@item.Id" data-port="@item.PortId" selected="@(item.Id == Model.SelectedTerminalId)">@item.Name</option> }</select></div>
-                <div class="ui-field"><label class="ui-label" for="rateService">Service</label><select id="rateService" class="js-modern-select"><option value="">All services</option>@foreach (var item in Model.Services) { <option value="@item.Id" selected="@(item.Id == Model.SelectedServiceId)">@item.Name</option> }</select></div>
-                @if (isCombined || Model.Kind == RateTableKind.Tariff)
-                {
-                    <div class="ui-field"><label class="ui-label" for="rateVesselType">Vessel type</label><select id="rateVesselType" class="js-modern-select"><option value="">All vessel types (adds Generic)</option><option value="LOCAL" selected="@(Model.SelectedVesselType == MsapConstants.BilledToLocal)">Local (L)</option><option value="FOREIGN" selected="@(Model.SelectedVesselType == MsapConstants.BilledToForeign)">Foreign (F)</option><option value="GENERIC">Generic (All)</option></select></div>
-                }
-                <div class="ui-field"><label class="ui-label" for="rateSearch">Search</label><input id="rateSearch" type="search" class="modern-input" placeholder="Customer / location / service" /></div>
-            </div>
-            <div class="rate-upload-heading">
-                <div class="rate-list-filters">
-                    <label class="ui-caption"><input id="rateChangedOnly" type="checkbox" /> Show changed rows only</label>
-                    @if (isCombined)
+                <div id="rateMoreFiltersRow" class="rate-editor-filters-secondary" hidden>
+                    <div class="ui-field">
+                        <label class="ui-label" for="rateTerminal">Terminal</label>
+                        <select id="rateTerminal" class="js-modern-select">
+                            <option value="">All terminals</option>
+                            @foreach (var item in Model.Terminals)
+                            {
+                                <option value="@item.Id" data-port="@item.PortId" selected="@(item.Id == Model.SelectedTerminalId)">@item.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="ui-field">
+                        <label class="ui-label" for="rateService">Service</label>
+                        <select id="rateService" class="js-modern-select">
+                            <option value="">All services</option>
+                            @foreach (var item in Model.Services)
+                            {
+                                <option value="@item.Id" selected="@(item.Id == Model.SelectedServiceId)">@item.Name</option>
+                            }
+                        </select>
+                    </div>
+                    @if (isCombined || Model.Kind == RateTableKind.Tariff)
                     {
-                        <label class="ui-caption"><input id="ratePendingOnly" type="checkbox" checked="@hasPendingBookingRates" /> Missing / pending rates only</label>
+                        <div class="ui-field">
+                            <label class="ui-label" for="rateVesselType">Vessel type</label>
+                            <select id="rateVesselType" class="js-modern-select">
+                                <option value="">All vessel types</option>
+                                <option value="LOCAL" selected="@(Model.SelectedVesselType == MsapConstants.BilledToLocal)">Local (L)</option>
+                                <option value="FOREIGN" selected="@(Model.SelectedVesselType == MsapConstants.BilledToForeign)">Foreign (F)</option>
+                                <option value="GENERIC">Generic (All)</option>
+                            </select>
+                        </div>
                     }
                 </div>
-                @if (canEdit) { <button id="rateAdd" type="button" class="modern-btn-secondary">+ Add rate for selected combination</button> }
-            </div>
-            @if (canEdit)
-            {
-                <p class="ui-caption ui-muted">Select a customer, port, terminal and service to add a new combination. Existing references are locked. For a new weekly BAF rate, use a Tuesday effective date; retain the date only when correcting that dated rate.</p>
-            }
-        </section>
+
+                <div class="rate-upload-heading">
+                    <div class="rate-list-filters">
+                        <label class="ui-caption"><input id="rateChangedOnly" type="checkbox" /> Show changed rows only</label>
+                        @if (isCombined)
+                        {
+                            <label class="ui-caption"><input id="ratePendingOnly" type="checkbox" checked="@hasPendingBookingRates" /> Missing / pending rates only</label>
+                        }
+                    </div>
+                    @if (canEdit && isScheduleFocus)
+                    {
+                        <button type="button" class="modern-btn-secondary" data-bs-toggle="modal" data-bs-target="#addRatesWizardModal">
+                            <span class="material-symbols-outlined" aria-hidden="true">add</span> Add new rates
+                        </button>
+                    }
+                </div>
+            </section>
+        </div>
 
         <section class="ui-panel ui-stack">
             <div class="rate-upload-heading">
-                <h2 class="ui-section-title">@(Model.Id.HasValue ? "Saved draft" : isCombined ? $"Combined rates effective on {Model.AsOfDate:dd MMM yyyy}" : $"Rates effective on {Model.AsOfDate:dd MMM yyyy}")</h2>
-                <span id="rateCounts" class="ui-caption" aria-live="polite"></span>
+                <h2 class="ui-section-title">@(Model.Id.HasValue ? "Saved draft" : isScheduleFocus ? $"Booking #{Model.ScheduleId} service rates" : isCombined ? $"Rates effective on {Model.AsOfDate:dd MMM yyyy}" : $"{Model.Kind} rates effective on {Model.AsOfDate:dd MMM yyyy}")</h2>
+                <span id="rateCounts" class="ui-caption ui-muted" aria-live="polite"></span>
             </div>
-            @if (canEdit && !isCombined)
+            @if (isCombined || Model.Kind == RateTableKind.BAF)
             {
-                <p class="ui-caption ui-muted">Tab moves between cells; Enter moves down. Paste amounts or two columns (ISO date + amount) from Excel into existing rows. Yellow marks edits; blue marks new dated entries. Blank is missing; 0 is valid.</p>
+                <p class="ui-caption ui-muted mb-0">BAF covers Tuesday–Monday by service date (0 is valid for Zero BAF). Yellow marks edits; blue marks new entries.</p>
+            }
+            else if (canEdit)
+            {
+                <p class="ui-caption ui-muted mb-0">Tab moves across cells; Enter moves down. You can also paste amounts from Excel. Yellow marks edits; blue marks new entries.</p>
             }
             <div id="rateEditorError" class="rate-editor-error ui-caption" role="alert" hidden></div>
             <div class="rate-table-scroll rate-editor-scroll">
-                <table class="modern-table rate-editor-table @(isCombined ? "rate-editor-combined-table" : "") ui-table">
+                <table class="modern-table rate-editor-table @(isCombined ? "rate-editor-combined-table" : "rate-editor-single-table") ui-table">
                     <caption class="visually-hidden">Editable effective dates and rate amounts. Reference columns are read only.</caption>
                     @if (isCombined)
                     {
                         <thead>
                             <tr>
-                                <th scope="col">Customer</th>
-                                <th scope="col">Port / terminal</th>
+                                <th scope="col">Customer &amp; location</th>
                                 <th scope="col">Service</th>
-                                <th scope="col">Vessel type</th>
                                 <th scope="col">Basic (Tariff ₱)</th>
                                 <th scope="col">BAF (Tuesday ₱)</th>
                                 <th scope="col">Status</th>
@@ -129,18 +204,12 @@
                     {
                         <thead>
                             <tr>
-                                <th scope="col">Customer</th>
-                                <th scope="col">Port / terminal</th>
+                                <th scope="col">Customer &amp; location</th>
                                 <th scope="col">Service</th>
-                                @if (Model.Kind == RateTableKind.Tariff)
-                                {
-                                    <th scope="col">Vessel type</th>
-                                }
-                                <th scope="col">Previous date / amount</th>
                                 <th scope="col">Effective date</th>
-                                <th scope="col">@Model.Kind amount</th>
+                                <th scope="col">@Model.Kind amount (₱)</th>
                                 <th scope="col">Fuel (L)</th>
-                                <th scope="col">Change</th>
+                                <th scope="col">Status</th>
                             </tr>
                         </thead>
                     }
@@ -161,33 +230,210 @@
                         @if (canApprove)
                         {
                             <button id="rateApprove" type="button" class="modern-btn-primary">
-                                <span class="material-symbols-outlined" aria-hidden="true">check_circle</span> Save &amp; approve
+                                <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                                @(isScheduleFocus ? $"Save & approve · Return to Booking #{Model.ScheduleId}" : "Save & approve")
                             </button>
                         }
                         else
                         {
-                            <button id="rateSubmit" type="button" class="modern-btn-primary">Submit for approval</button>
+                            <button id="rateSubmit" type="button" class="modern-btn-primary">
+                                @(isScheduleFocus ? $"Submit for approval · Return to Booking #{Model.ScheduleId}" : "Submit for approval")
+                            </button>
                         }
                     }
                 </div>
             </div>
         </section>
 
-        <section class="rate-exports" aria-label="Export rates">
-            <form asp-controller="RateUpload" asp-action="Editor" method="get" class="ui-panel ui-stack">
-                <input type="hidden" name="kind" value="@Model.Kind" />
-                <input type="hidden" name="mode" value="@Model.Mode" />
-                <h2 class="ui-section-title">Load / export current @Model.Kind rates</h2>
-                <div class="rate-export-fields"><div class="ui-field"><label class="ui-label" for="asOfDate">As of date</label><input id="asOfDate" name="asOfDate" type="date" class="modern-input" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" min="1900-01-01" max="9998-12-31" required /></div><button type="submit" class="modern-btn-secondary">Load rates</button><button type="submit" formaction="@Url.Action("Export", "TariffRate")" data-export class="modern-btn-secondary">Export current</button></div>
-            </form>
-            <form asp-controller="TariffRate" asp-action="Export" method="get" class="ui-panel ui-stack" data-download>
-                <input type="hidden" name="kind" value="@Model.Kind" /><input type="hidden" name="history" value="true" />
-                <h2 class="ui-section-title">Export @Model.Kind history</h2>
-                <div class="rate-export-fields"><div class="ui-field"><label class="ui-label" for="dateFrom">Effective from</label><input id="dateFrom" name="dateFrom" type="date" class="modern-input" min="1900-01-01" max="9998-12-31" required /></div><div class="ui-field"><label class="ui-label" for="dateTo">Effective through</label><input id="dateTo" name="dateTo" type="date" class="modern-input" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" min="1900-01-01" max="9998-12-31" required /></div><button type="submit" class="modern-btn-secondary" data-export>Export history</button></div>
-            </form>
-        </section>
+        <details class="ui-panel rate-exports-disclosure" id="rateExportsDisclosure" @(isScheduleFocus ? "hidden" : null)>
+            <summary class="rate-exports-summary">
+                <span class="material-symbols-outlined" aria-hidden="true">calendar_month</span>
+                <span>Load a different effective date or export Excel (.xlsx)</span>
+            </summary>
+            <div class="rate-exports">
+                <form asp-controller="RateUpload" asp-action="Editor" method="get" class="rate-export-box ui-stack">
+                    <input type="hidden" name="kind" value="@Model.Kind" />
+                    <input type="hidden" name="mode" value="@Model.Mode" />
+                    <h3 class="ui-label">Load / export current @Model.Kind rates</h3>
+                    <div class="rate-export-fields">
+                        <div class="ui-field">
+                            <label class="ui-label" for="asOfDate">As of date</label>
+                            <input id="asOfDate" name="asOfDate" type="date" class="modern-input" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" min="1900-01-01" max="9998-12-31" required />
+                        </div>
+                        <button type="submit" class="modern-btn-secondary">Load rates</button>
+                        <button type="submit" formaction="@Url.Action("Export", "TariffRate")" data-export class="modern-btn-secondary">Export current</button>
+                    </div>
+                </form>
+                <form asp-controller="TariffRate" asp-action="Export" method="get" class="rate-export-box ui-stack" data-download>
+                    <input type="hidden" name="kind" value="@Model.Kind" />
+                    <input type="hidden" name="history" value="true" />
+                    <h3 class="ui-label">Export @Model.Kind history</h3>
+                    <div class="rate-export-fields">
+                        <div class="ui-field">
+                            <label class="ui-label" for="dateFrom">Effective from</label>
+                            <input id="dateFrom" name="dateFrom" type="date" class="modern-input" min="1900-01-01" max="9998-12-31" required />
+                        </div>
+                        <div class="ui-field">
+                            <label class="ui-label" for="dateTo">Effective through</label>
+                            <input id="dateTo" name="dateTo" type="date" class="modern-input" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" min="1900-01-01" max="9998-12-31" required />
+                        </div>
+                        <button type="submit" class="modern-btn-secondary" data-export>Export history</button>
+                    </div>
+                </form>
+            </div>
+        </details>
     </main>
 </div>
+
+@if (canEdit)
+{
+    <div class="modal fade app-ui rate-wizard-modal" id="addRatesWizardModal" tabindex="-1" aria-labelledby="addRatesWizardTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg rate-wizard-dialog">
+            <div class="modal-content modern-card ui-card rate-wizard-content">
+                <div class="modal-header rate-wizard-header">
+                    <div>
+                        <h2 class="modal-title ui-section-title" id="addRatesWizardTitle">Add new rates</h2>
+                        <p class="ui-caption ui-muted mb-0">Add one or multiple services for a customer in 3 quick steps.</p>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="rate-wizard-stepper" role="navigation" aria-label="Add rates progress">
+                    <ol class="rate-stepper-list">
+                        <li class="rate-stepper-item is-active" data-add-step-indicator="1">
+                            <button type="button" class="rate-stepper-btn" data-add-goto="1">
+                                <span class="rate-stepper-num">1</span>
+                                <span class="rate-stepper-label">Customer &amp; location</span>
+                            </button>
+                        </li>
+                        <li class="rate-stepper-item" data-add-step-indicator="2">
+                            <button type="button" class="rate-stepper-btn" data-add-goto="2">
+                                <span class="rate-stepper-num">2</span>
+                                <span class="rate-stepper-label">Select services</span>
+                            </button>
+                        </li>
+                        <li class="rate-stepper-item" data-add-step-indicator="3">
+                            <button type="button" class="rate-stepper-btn" data-add-goto="3">
+                                <span class="rate-stepper-num">3</span>
+                                <span class="rate-stepper-label">Enter rates</span>
+                            </button>
+                        </li>
+                    </ol>
+                </div>
+
+                <div class="modal-body rate-wizard-body">
+                    <div id="addWizardError" class="rate-editor-error ui-caption mb-3" role="alert" hidden></div>
+
+                    <!-- Step 1: Customer & Location -->
+                    <div class="rate-wizard-pane" data-add-pane="1">
+                        <div class="rate-wizard-form-grid">
+                            <div class="ui-field rate-wizard-field-wide">
+                                <label class="ui-label" for="addWizCustomer">Customer *</label>
+                                <select id="addWizCustomer" class="js-modern-select" data-placeholder="Select customer...">
+                                    <option value="">Select customer...</option>
+                                    @foreach (var item in Model.Customers)
+                                    {
+                                        <option value="@item.Id">@item.Code - @item.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="ui-field">
+                                <label class="ui-label" for="addWizPort">Port *</label>
+                                <select id="addWizPort" class="js-modern-select" data-placeholder="Select port...">
+                                    <option value="">Select port...</option>
+                                    @foreach (var item in Model.Ports)
+                                    {
+                                        <option value="@item.Id">@item.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="ui-field">
+                                <label class="ui-label" for="addWizTerminal">Terminal *</label>
+                                <select id="addWizTerminal" class="js-modern-select" data-placeholder="Select port first...">
+                                    <option value="">Select port first...</option>
+                                </select>
+                            </div>
+                            @if (isCombined || Model.Kind == RateTableKind.Tariff)
+                            {
+                                <div class="ui-field rate-wizard-field-wide">
+                                    <span class="ui-label">Vessel type</span>
+                                    <div class="rate-vessel-pills" role="radiogroup" aria-label="Vessel type">
+                                        <button type="button" class="rate-vessel-pill is-selected" data-vessel-choice="" role="radio" aria-checked="true">Generic (All)</button>
+                                        <button type="button" class="rate-vessel-pill" data-vessel-choice="FOREIGN" role="radio" aria-checked="false">Foreign (F)</button>
+                                        <button type="button" class="rate-vessel-pill" data-vessel-choice="LOCAL" role="radio" aria-checked="false">Local (L)</button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Step 2: Select Services -->
+                    <div class="rate-wizard-pane" data-add-pane="2" hidden>
+                        <div class="rate-wizard-recap">
+                            <span class="ui-caption ui-muted" id="addWizStep2Recap"></span>
+                            <button type="button" class="rate-wizard-text-link" data-add-goto="1">Change</button>
+                        </div>
+                        <div class="rate-service-toolbar">
+                            <input type="search" id="addWizServiceSearch" class="modern-input" placeholder="Filter services..." />
+                            <div class="rate-service-quick-btns">
+                                <button type="button" class="modern-btn-secondary" id="addWizSelectCommon">Docking &amp; Undocking</button>
+                                <button type="button" class="modern-btn-secondary" id="addWizSelectAll">Select all</button>
+                                <button type="button" class="modern-btn-secondary" id="addWizClearServices">Clear</button>
+                            </div>
+                        </div>
+                        <div class="rate-service-grid" id="addWizServiceList" role="group" aria-label="Services to add"></div>
+                    </div>
+
+                    <!-- Step 3: Enter Rates -->
+                    <div class="rate-wizard-pane" data-add-pane="3" hidden>
+                        <div class="rate-wizard-recap">
+                            <span class="ui-caption ui-muted" id="addWizStep3Recap"></span>
+                            <button type="button" class="rate-wizard-text-link" data-add-goto="2">Change services</button>
+                        </div>
+                        <div class="rate-wizard-dates">
+                            @if (isCombined)
+                            {
+                                <div class="ui-field">
+                                    <label class="ui-label" for="addWizTariffDate">Basic effective date</label>
+                                    <input type="date" id="addWizTariffDate" class="modern-input" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" min="1900-01-01" max="9998-12-31" />
+                                </div>
+                                <div class="ui-field">
+                                    <label class="ui-label" for="addWizBafDate">BAF effective date (Tuesday)</label>
+                                    <input type="date" id="addWizBafDate" class="modern-input" min="1900-01-02" step="7" max="9998-12-31" />
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="ui-field">
+                                    <label class="ui-label" for="addWizSingleDate">@Model.Kind effective date</label>
+                                    <input type="date" id="addWizSingleDate" class="modern-input" value="@Model.AsOfDate.ToString("yyyy-MM-dd")" min="1900-01-01" max="9998-12-31" />
+                                </div>
+                            }
+                        </div>
+                        <div class="rate-wizard-entry-list" id="addWizEntryRows"></div>
+                    </div>
+                </div>
+
+                <div class="modal-footer rate-wizard-footer">
+                    <button type="button" class="modern-btn-secondary" id="addWizBack" hidden>
+                        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Back
+                    </button>
+                    <div class="rate-wizard-footer-right">
+                        <button type="button" class="modern-btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="modern-btn-primary" id="addWizNext">
+                            <span>Next: Select services</span>
+                            <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+                        </button>
+                        <button type="button" class="modern-btn-primary" id="addWizCommit" hidden>
+                            <span class="material-symbols-outlined" aria-hidden="true">playlist_add_check</span> Add to editor
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 <script type="application/json" id="rateEditorData">@Json.Serialize(Model)</script>
 @section Scripts {
     <script src="~/msap/js/rate-editor.js" asp-append-version="true"></script>
