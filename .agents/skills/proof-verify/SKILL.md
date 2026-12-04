@@ -66,6 +66,9 @@ node .agents/skills/proof-verify/scripts/proof-verify.mjs --skip-ai
 # 5. Interactive one-time sign-in to cache auth cookies for protected routes
 node .agents/skills/proof-verify/scripts/proof-verify.mjs --interactive-login --urls /MSAP/Billing/Index
 
+# 5b. Idempotently create/sync the MSAP test accounts & UserAccess permissions from artifacts/proof-verify/test-accounts.local.json
+node .agents/skills/proof-verify/scripts/seed-test-accounts.mjs
+
 # 6. Interactive 3-tier self-healing automation ("Guided Hands" via Playwright on Chrome/Edge)
 node .agents/skills/proof-verify/scripts/guided-hands.mjs --url /MSAP/VesselSchedule/Create --inspect
 node .agents/skills/proof-verify/scripts/guided-hands.mjs --steps-file plan.json --account rml1 --no-autostart
