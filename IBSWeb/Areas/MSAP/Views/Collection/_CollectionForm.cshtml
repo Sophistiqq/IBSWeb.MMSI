@@ -32,13 +32,13 @@
                 <header class="ui-page-header">
                     <nav aria-label="Breadcrumb"><ol class="ui-breadcrumb"><li><a asp-action="Index">Collections</a></li><li aria-current="page">@title</li></ol></nav>
                     <h1 class="ui-page-title" data-page-header>@title</h1>
-                    <a asp-action="Index" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
                     <p class="ui-page-description ui-caption ui-muted">One receipt covers the selected bills, with separate allocation and balance for each bill.</p>
+                    <a asp-action="Index" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
                 </header>
                 <div asp-validation-summary="All" class="text-error" role="alert"></div>
                 <p id="collectionError" class="text-error" role="alert" hidden></p>
-                <section class="ui-panel collection-fields" aria-label="Billing filters">
-                    <div class="ui-field">
+                <section class="ui-panel collection-filter-card" aria-label="Billing filters">
+                    <div class="ui-field collection-filter-customer">
                         <label asp-for="CustomerId" class="ui-label">Service customer *</label>
                         @if (editing)
                         {
@@ -50,18 +50,27 @@
                             <select asp-for="CustomerId" asp-items="Model.Customers" class="js-modern-select" required><option value="">Select customer</option></select>
                         }
                     </div>
-                    <div class="ui-field"><label for="billedParty" class="ui-label">Billed party / Filter</label><select id="billedParty" class="js-modern-select" data-placeholder="All billed parties"><option value="">All billed parties</option></select></div>
-                    <div class="ui-field"><span class="ui-caption ui-muted">Selected billings</span><strong id="selectedCount">0 bills / 0 COS</strong></div>
+                    <div class="ui-field collection-filter-party"><label for="billedParty" class="ui-label">Billed party / Filter</label><select id="billedParty" class="js-modern-select" data-placeholder="All billed parties"><option value="">All billed parties</option></select></div>
+                    <div class="ui-field collection-filter-count"><span class="ui-caption ui-muted">Selected billings</span><strong id="selectedCount">0 bills / 0 COS</strong></div>
                 </section>
-                <section class="ui-panel ui-stack" aria-labelledby="allocationHeading">
-                    <div class="collection-heading"><h2 id="allocationHeading" class="ui-section-title">Billing allocation</h2><input id="billingSearch" class="modern-input" type="search" placeholder="Search billing number or COS..." aria-label="Search billing number or COS" /></div>
-                    <div class="collection-table-scroll">
+                <section class="modern-card ui-card collection-allocation-card" aria-labelledby="allocationHeading">
+                    <div class="collection-allocation-head">
+                        <h2 id="allocationHeading" class="ui-section-title mb-0">Billing allocation</h2>
+                        <div class="collection-search-wrap">
+                            <span class="material-symbols-outlined collection-search-icon" aria-hidden="true">search</span>
+                            <input id="billingSearch" class="modern-input collection-search-input" type="search" placeholder="Search billing number or COS..." aria-label="Search billing number or COS" />
+                        </div>
+                    </div>
+                    <div class="collection-table-scroll collection-allocation-desktop">
                         <table class="modern-table ui-table collection-table">
                             <thead><tr><th><input id="selectAllBillings" type="checkbox" aria-label="Select all visible eligible bills" /></th><th>Billing / COS</th><th>Gross balance</th><th>EWT</th><th>WVAT</th><th>Net available</th><th>Full net payment</th><th>Balance after allocation</th></tr></thead>
                             <tbody id="collectionBillings"><tr><td colspan="8">Select a service customer to load approved billings.</td></tr></tbody>
                         </table>
                     </div>
-                    <p class="ui-caption ui-muted">Each selected bill is paid in full at its net balance after withholding. One receipt can cover multiple bills. Unapproved bills cannot be selected. Bills on another receipt must be reviewed on that receipt.</p>
+                    <div id="collectionBillingsMobile" class="collection-allocation-mobile" aria-label="Selectable billings"></div>
+                    <div class="collection-allocation-foot">
+                        <p class="ui-caption ui-muted mb-0">Each selected bill is paid in full at its net balance after withholding. One receipt can cover multiple bills. Unapproved bills cannot be selected. Bills on another receipt must be reviewed on that receipt.</p>
+                    </div>
                 </section>
                 <section class="ui-panel ui-stack" aria-labelledby="collectionDetailsHeading">
                     <div class="collection-heading"><h2 id="collectionDetailsHeading" class="ui-section-title">Collection details</h2><label class="collection-check"><input asp-for="IsUndocumented" /> Undocumented</label></div>
@@ -82,9 +91,9 @@
                                     <button type="button" class="collection-mode-btn @(initialMode == "split" ? "is-active" : "")" data-payment-mode="split" aria-pressed="@(initialMode == "split" ? "true" : "false")">Cash + Check</button>
                                 </div>
                             </div>
-                            <div class="collection-fields collection-fields--two">
-                                <div class="ui-field" id="cashAmountField" hidden="@(initialMode == "check")"><label asp-for="CashAmount" class="ui-label">Cash payment</label><input asp-for="CashAmount" type="number" min="0" step="0.01" class="modern-input" required /></div>
-                                <div class="ui-field" id="checkAmountField" hidden="@(initialMode == "cash")"><label asp-for="CheckAmount" class="ui-label">Check payment</label><input asp-for="CheckAmount" type="number" min="0" step="0.01" class="modern-input" required /></div>
+                            <div class="collection-fields collection-fields--two collection-payment-fields">
+                                <div class="ui-field collection-payment-primary" id="cashAmountField" hidden="@(initialMode == "check")"><label asp-for="CashAmount" class="ui-label">Cash payment</label><input asp-for="CashAmount" type="number" min="0" step="0.01" class="modern-input" required /></div>
+                                <div class="ui-field collection-payment-primary" id="checkAmountField" hidden="@(initialMode == "cash")"><label asp-for="CheckAmount" class="ui-label">Check payment</label><input asp-for="CheckAmount" type="number" min="0" step="0.01" class="modern-input" required /></div>
                                 <div class="ui-field"><label asp-for="EWT" class="ui-label">Total EWT (from selected bills)</label><input asp-for="EWT" type="number" min="0" step="0.01" class="modern-input" readonly /></div>
                                 <div class="ui-field"><label asp-for="WVAT" class="ui-label">Total WVAT (from selected bills)</label><input asp-for="WVAT" type="number" min="0" step="0.01" class="modern-input" readonly /></div>
                             </div>
@@ -109,8 +118,11 @@
                             <div class="collection-summary-total"><dt>Gross amount allocated</dt><dd id="summaryAllocated">0.00</dd></div>
                             <div><dt>Remaining selected balance</dt><dd id="summaryRemaining">0.00</dd></div>
                         </dl>
-                        <p id="settlementStatus" class="ui-caption" role="status">Cash plus check must match the allocated net payments.</p>
-                        <p class="ui-caption ui-muted">Zero balance does not mean cleared. Deposit and clearing follow receipt entry.</p>
+                        <div class="collection-settlement-status" id="settlementStatusBox" role="status">
+                            <span class="material-symbols-outlined collection-settlement-status-icon" id="settlementStatusIcon" aria-hidden="true">info</span>
+                            <span id="settlementStatus" class="ui-caption">Cash plus check must match the allocated net payments.</span>
+                        </div>
+                        <p class="ui-caption ui-muted mb-0">Zero balance does not mean cleared. Deposit and clearing follow receipt entry.</p>
                     </section>
                 </div>
                 <section class="ui-panel ui-field"><label asp-for="Remarks" class="ui-label">Remarks</label><textarea asp-for="Remarks" class="modern-input" rows="2" placeholder="Add payment reference notes..."></textarea></section>
@@ -135,7 +147,13 @@
                         </div>
                     </section>
                 }
-                <footer class="collection-heading"><p class="ui-caption ui-muted">One receipt covers the selected bills. Each billing keeps its own allocation and balance.</p><div class="collection-actions"><a class="modern-btn-secondary" asp-action="Index">Cancel</a><button type="submit" class="modern-btn-primary" id="saveCollection"><span class="material-symbols-outlined" aria-hidden="true">save</span> @(editing ? "Save changes" : "Save collection")</button></div></footer>
+                <footer class="collection-footer">
+                    <p class="ui-caption ui-muted mb-0">One receipt covers the selected bills. Each billing keeps its own allocation and balance.</p>
+                    <div class="collection-actions">
+                        <a class="modern-btn-secondary" asp-action="Index">Cancel</a>
+                        <button type="submit" class="modern-btn-primary" id="saveCollection"><span class="material-symbols-outlined" aria-hidden="true">save</span> @(editing ? "Save changes" : "Save collection")</button>
+                    </div>
+                </footer>
             </div>
         </main>
     </form>

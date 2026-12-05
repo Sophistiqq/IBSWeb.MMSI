@@ -45,10 +45,6 @@
             <header class="ui-page-header">
                 <nav aria-label="Breadcrumb"><ol class="ui-breadcrumb"><li><a asp-action="Index">Billing</a></li><li>@Model.MsapBillingNumber</li><li aria-current="page">Review</li></ol></nav>
                 <h1 class="ui-page-title" data-page-header>Review billing</h1>
-                <div class="billing-review-header-actions">
-                    <a asp-action="Index" asp-route-customerOrderSlipId="@Model.CustomerOrderSlipId" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
-                    <a asp-action="Preview" asp-route-id="@Model.MsapBillingId" asp-route-printCopy="@canPrint" target="_blank" class="modern-btn-primary ui-page-action">Preview statements</a>
-                </div>
                 <p class="ui-page-description ui-caption ui-muted">
                     @Model.MsapBillingNumber · @component · @statusLabel · @(Model.IsUndocumented ? "Undocumented" : "Documented")
                     @{
@@ -80,6 +76,10 @@
                         <span class="schedule-status-pill" title="Finalized month-end period">Final</span>
                     }
                 </p>
+                <div class="billing-review-header-actions">
+                    <a asp-action="Index" asp-route-customerOrderSlipId="@Model.CustomerOrderSlipId" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
+                    <a asp-action="Preview" asp-route-id="@Model.MsapBillingId" asp-route-printCopy="@canPrint" target="_blank" class="modern-btn-primary ui-page-action">Preview statements</a>
+                </div>
             </header>
             @if (Model.RejectedAt.HasValue && Model.Status == MsapConstants.BillingStatus.ForPosting)
             {
@@ -95,53 +95,183 @@
                 var visibleChanges = billingChanges
                     .Where(c => !c.Field.EndsWith("_NetAmount", StringComparison.OrdinalIgnoreCase))
                     .ToList();
-                <section class="modern-card ui-card ui-attention msap-card-attention" aria-label="Overridden values flagged for review and approval">
-                    <div class="modern-card-header-action flex justify-between items-center w-full flex-wrap gap-2 ui-card-header">
-                        <div class="flex items-center gap-2">
-                            <span class="material-symbols-outlined msap-icon-warning" aria-hidden="true">fact_check</span>
-                            <h2 class="modern-headline-md ui-section-title mb-0">Overridden values flagged for review &amp; approval</h2>
-                            <span class="modern-badge-sm status-tariff">@visibleChanges.Count change@(visibleChanges.Count == 1 ? "" : "s")</span>
+                var nonNumericFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    nameof(Billing.MsapBillingNumber),
+                    nameof(Billing.Date),
+                    nameof(Billing.DueDate),
+                    nameof(Billing.PrincipalId),
+                    nameof(Billing.Terms),
+                    nameof(Billing.BilledTo),
+                    nameof(Billing.Remarks),
+                    "PeriodStatus"
+                };
+
+                static bool TryParseChangeNumber(string? raw, out decimal value, out bool isPercent)
+                {
+                    value = 0m;
+                    isPercent = false;
+                    if (string.IsNullOrWhiteSpace(raw))
+                    {
+                        return false;
+                    }
+
+                    var cleaned = raw.Trim();
+                    if (cleaned.EndsWith('%'))
+                    {
+                        isPercent = true;
+                        cleaned = cleaned[..^1].Trim();
+                    }
+
+                    cleaned = cleaned.Replace("₱", string.Empty, StringComparison.Ordinal).Trim();
+                    return decimal.TryParse(
+                        cleaned,
+                        System.Globalization.NumberStyles.Number | System.Globalization.NumberStyles.AllowLeadingSign,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out value);
+                }
+
+                <section class="modern-card ui-card billing-override-card" aria-label="Overridden values flagged for review and approval">
+                    <div class="billing-override-header">
+                        <div class="billing-override-title-group">
+                            <span class="billing-override-icon" aria-hidden="true">
+                                <span class="material-symbols-outlined">fact_check</span>
+                            </span>
+                            <div class="billing-override-heading-wrap">
+                                <h2 class="modern-headline-md ui-section-title mb-0">Overridden values flagged for review &amp; approval</h2>
+                                <span class="billing-override-count">
+                                    <span class="billing-override-count-dot" aria-hidden="true"></span>
+                                    @visibleChanges.Count change@(visibleChanges.Count == 1 ? "" : "s")
+                                </span>
+                            </div>
                         </div>
                         @if (!string.IsNullOrWhiteSpace(adjustmentAttachmentUrl))
                         {
-                            <a asp-action="DownloadAdjustmentAttachment" asp-route-id="@Model.MsapBillingId" target="_blank" class="modern-btn-secondary">
+                            <a asp-action="DownloadAdjustmentAttachment" asp-route-id="@Model.MsapBillingId" target="_blank" class="modern-btn-secondary billing-override-doc-btn">
                                 <span class="material-symbols-outlined" aria-hidden="true">attach_file</span> View authorization document
                             </a>
                         }
                     </div>
-                    <div class="modern-card-body ui-card-body ui-stack">
-                        @if (visibleChanges.Count > 0)
-                        {
-                            <div class="billing-table-scroll">
-                                <table class="modern-table ui-table billing-override-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Changed field</th>
-                                            <th>Previous</th>
-                                            <th>Revised</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (var change in visibleChanges)
+                    @if (visibleChanges.Count > 0)
+                    {
+                        <div class="billing-table-scroll billing-override-desktop">
+                            <table class="modern-table ui-table billing-override-table">
+                                <thead>
+                                    <tr>
+                                        <th>Changed field</th>
+                                        <th class="billing-override-num">Previous</th>
+                                        <th class="billing-override-num">Revised</th>
+                                        <th class="billing-override-num">Delta</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var change in visibleChanges)
+                                    {
+                                        var isTotalRow = string.Equals(change.Field, "Amount", StringComparison.OrdinalIgnoreCase);
+                                        string? deltaText = null;
+                                        var deltaClass = string.Empty;
+                                        if (!nonNumericFields.Contains(change.Field)
+                                            && TryParseChangeNumber(change.Before, out var beforeNum, out var beforePct)
+                                            && TryParseChangeNumber(change.After, out var afterNum, out var afterPct))
                                         {
-                                            <tr>
-                                                <td><strong>@change.Label</strong></td>
-                                                <td class="ui-muted">@(string.IsNullOrWhiteSpace(change.Before) ? "—" : change.Before)</td>
-                                                <td><strong>@change.After</strong></td>
-                                            </tr>
+                                            var deltaVal = afterNum - beforeNum;
+                                            if (deltaVal != 0m)
+                                            {
+                                                var deltaIsPct = beforePct || afterPct;
+                                                deltaText = $"{(deltaVal > 0m ? "+" : "")}{deltaVal:N2}{(deltaIsPct ? "%" : "")}";
+                                                deltaClass = deltaVal > 0m ? "billing-delta-pill--up" : "billing-delta-pill--down";
+                                            }
                                         }
-                                    </tbody>
-                                </table>
+                                        <tr class="@(isTotalRow ? "billing-override-row--total" : "")">
+                                            <td class="billing-override-field">@change.Label</td>
+                                            <td class="billing-override-num billing-override-prev">
+                                                @if (isTotalRow && !string.IsNullOrWhiteSpace(change.Before))
+                                                {
+                                                    <del>@change.Before</del>
+                                                }
+                                                else
+                                                {
+                                                    @(string.IsNullOrWhiteSpace(change.Before) ? "—" : change.Before)
+                                                }
+                                            </td>
+                                            <td class="billing-override-num billing-override-revised">@change.After</td>
+                                            <td class="billing-override-num billing-override-delta">
+                                                @if (deltaText != null)
+                                                {
+                                                    <span class="billing-delta-pill @deltaClass">@deltaText</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="ui-muted">—</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="billing-override-mobile">
+                            @foreach (var change in visibleChanges)
+                            {
+                                var isTotalRow = string.Equals(change.Field, "Amount", StringComparison.OrdinalIgnoreCase);
+                                string? deltaText = null;
+                                var deltaClass = string.Empty;
+                                if (!nonNumericFields.Contains(change.Field)
+                                    && TryParseChangeNumber(change.Before, out var beforeNum, out var beforePct)
+                                    && TryParseChangeNumber(change.After, out var afterNum, out var afterPct))
+                                {
+                                    var deltaVal = afterNum - beforeNum;
+                                    if (deltaVal != 0m)
+                                    {
+                                        var deltaIsPct = beforePct || afterPct;
+                                        deltaText = $"{(deltaVal > 0m ? "+" : "")}{deltaVal:N2}{(deltaIsPct ? "%" : "")}";
+                                        deltaClass = deltaVal > 0m ? "billing-delta-pill--up" : "billing-delta-pill--down";
+                                    }
+                                }
+                                <div class="billing-override-mobile-item @(isTotalRow ? "is-total" : "")">
+                                    <div class="billing-override-mobile-top">
+                                        <span class="billing-override-field">@change.Label</span>
+                                        @if (deltaText != null)
+                                        {
+                                            <span class="billing-delta-pill @deltaClass">@deltaText</span>
+                                        }
+                                    </div>
+                                    <div class="billing-override-mobile-values">
+                                        <span class="billing-override-prev">
+                                            @if (isTotalRow && !string.IsNullOrWhiteSpace(change.Before))
+                                            {
+                                                <del>Prev: @change.Before</del>
+                                            }
+                                            else
+                                            {
+                                                @:Prev: @(string.IsNullOrWhiteSpace(change.Before) ? "—" : change.Before)
+                                            }
+                                        </span>
+                                        <span class="billing-override-revised">Revised: @change.After</span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(adjustmentReason) || Model.Revision > 0)
+                    {
+                        <div class="billing-override-footer">
+                            <div class="billing-override-reason">
+                                @if (!string.IsNullOrWhiteSpace(adjustmentReason))
+                                {
+                                    <span class="billing-override-reason-label">Authorized reason:</span>
+                                    <span class="billing-override-reason-text">@adjustmentReason</span>
+                                }
+                                else
+                                {
+                                    <span class="ui-muted">Flagged override values require reviewer and approver verification.</span>
+                                }
                             </div>
-                        }
-                        @if (!string.IsNullOrWhiteSpace(adjustmentReason))
-                        {
-                            <div class="pt-2 msap-divider-top">
-                                <span class="ui-caption ui-muted"><strong>Authorized reason:</strong></span>
-                                <span class="ui-body">@adjustmentReason</span>
+                            <div class="billing-override-meta">
+                                Rev @Model.Revision@(Model.EditedDate.HasValue ? $" · {Model.EditedDate.Value:dd MMM yyyy HH:mm}" : "")
                             </div>
-                        }
-                    </div>
+                        </div>
+                    }
                 </section>
             }
             @{
@@ -207,18 +337,18 @@
                     <a asp-action="Review" asp-route-id="@related.MsapBillingId" class="modern-btn-secondary">Review related bill</a>
                 </section>
             }
-            <section class="ui-panel ui-stack" aria-label="Billing recipient and booking">
+            <section class="ui-panel ui-stack billing-meta-card" aria-label="Billing recipient and booking">
                 <div class="billing-fields">
-                    <div><span class="ui-caption ui-muted">Service customer</span><p class="ui-body">@Model.Customer.CustomerName</p></div>
-                    <div><span class="ui-caption ui-muted">Bill to</span><p class="ui-body">@(Model.Principal?.PrincipalName ?? Model.Customer.CustomerName)</p></div>
-                    <div><span class="ui-caption ui-muted">Vessel</span><p class="ui-body">@Model.Vessel.VesselName</p></div>
-                    <div><span class="ui-caption ui-muted">Port / terminal</span><p class="ui-body">@Model.Port.PortName / @Model.Terminal.TerminalName</p></div>
+                    <div class="billing-meta-wide"><span class="ui-caption ui-muted">Service customer</span><p class="ui-body"><strong>@Model.Customer.CustomerName</strong></p></div>
+                    <div class="billing-meta-wide"><span class="ui-caption ui-muted">Bill to</span><p class="ui-body"><strong>@(Model.Principal?.PrincipalName ?? Model.Customer.CustomerName)</strong></p></div>
+                    <div><span class="ui-caption ui-muted">Vessel</span><p class="ui-body"><strong>@Model.Vessel.VesselName</strong></p></div>
+                    <div><span class="ui-caption ui-muted">Port / terminal</span><p class="ui-body"><strong>@Model.Port.PortName / @Model.Terminal.TerminalName</strong></p></div>
                 </div>
                 <div class="billing-recipient">
-                    <div><span class="ui-caption ui-muted">Statement address</span><p class="ui-body">@(Model.Principal?.Address ?? Model.Customer.CustomerAddress)</p></div>
-                    <div><span class="ui-caption ui-muted">Statement TIN</span><p class="ui-body">@(Model.Principal?.TIN ?? Model.Customer.CustomerTin)</p></div>
-                    <div class="@(hasTermsOverride ? "schedule-review-attention" : "")"><span class="ui-caption ui-muted">Payment terms @(hasTermsOverride ? "(Overridden)" : "")</span><p class="ui-body">@(string.IsNullOrWhiteSpace(Model.Terms) ? "—" : Model.Terms)</p></div>
-                    <div class="@(hasDueDateChange ? "schedule-review-attention" : "")"><span class="ui-caption ui-muted">Due date @(hasDueDateChange ? "(Adjusted)" : "")</span><p class="ui-body">@Model.DueDate.ToString("dd MMM yyyy")</p></div>
+                    <div class="billing-meta-wide"><span class="ui-caption ui-muted">Statement address</span><p class="ui-body">@(Model.Principal?.Address ?? Model.Customer.CustomerAddress)</p></div>
+                    <div><span class="ui-caption ui-muted">Statement TIN</span><p class="ui-body billing-meta-mono">@(Model.Principal?.TIN ?? Model.Customer.CustomerTin)</p></div>
+                    <div class="@(hasTermsOverride ? "schedule-review-attention" : "")"><span class="ui-caption ui-muted">Payment terms @(hasTermsOverride ? "(Overridden)" : "")</span><p class="ui-body"><strong>@(string.IsNullOrWhiteSpace(Model.Terms) ? "—" : Model.Terms)</strong></p></div>
+                    <div class="billing-meta-wide @(hasDueDateChange ? "schedule-review-attention" : "")"><span class="ui-caption ui-muted">Due date @(hasDueDateChange ? "(Adjusted)" : "")</span><p class="ui-body"><strong>@Model.DueDate.ToString("dd MMM yyyy")</strong></p></div>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(Model.Remarks))
                 {
@@ -230,13 +360,15 @@
                         <p class="ui-body billing-remarks-text">@Model.Remarks</p>
                     </div>
                 }
-                <p class="ui-caption ui-muted">@(Model.IsVatable ? "VAT" : "Non-VAT") · @(Model.IsVatInclusive ? "VAT inclusive" : "VAT exclusive") · @(Model.PrintWht ? "Print withholding" : "No printed withholding") · @(Model.PrintDiscount ? "Print discount" : "Confidential discount")</p>
+                <p class="ui-caption ui-muted billing-meta-flags">@(Model.IsVatable ? "VAT" : "Non-VAT") · @(Model.IsVatInclusive ? "VAT inclusive" : "VAT exclusive") · @(Model.PrintWht ? "Print withholding" : "No printed withholding") · @(Model.PrintDiscount ? "Print discount" : "Confidential discount")</p>
             </section>
-            <section class="ui-panel ui-stack" aria-labelledby="reviewChargesHeading">
-                <h2 id="reviewChargesHeading" class="ui-section-title">@component charges for review</h2>
-                <div class="billing-table-scroll">
+            <section class="modern-card ui-card billing-charges-card" aria-labelledby="reviewChargesHeading">
+                <div class="billing-charges-header">
+                    <h2 id="reviewChargesHeading" class="ui-section-title mb-0">@component charges for review</h2>
+                </div>
+                <div class="billing-table-scroll billing-charges-desktop">
                     <table class="modern-table ui-table billing-service-table">
-                        <thead><tr><th>Service / ticket</th><th>Actual / billed hours</th><th>Basic rate</th><th>BAF rate</th><th>Source · Basic / BAF</th><th>After discount</th></tr></thead>
+                        <thead><tr><th>Service / ticket</th><th>Actual / billed hours</th><th>Basic rate</th><th>BAF rate</th><th>Source · Basic / BAF</th><th class="billing-override-num">After discount</th></tr></thead>
                         <tbody>
                             @foreach (var group in (Model.PaidDispatchTickets ?? []).GroupBy(t => t.Tugboat.TugboatName))
                             {
@@ -256,7 +388,7 @@
                                     var netAmountOverridden = netAmountChange != null;
                                     <tr class="@(ticketHasOverride ? "msap-row-override" : "")">
                                         <td>
-                                            <strong>@MsapConstants.FormatServiceDisplay(ticket.Service?.ServiceNumber, ticket.Service?.ServiceName ?? "—", ticket.Tons)</strong><span class="billing-ticket-number"><strong>@ticket.DispatchNumber</strong></span>
+                                            <strong>@MsapConstants.FormatServiceDisplay(ticket.Service?.ServiceNumber, ticket.Service?.ServiceName ?? "—", ticket.Tons)</strong><span class="billing-ticket-number billing-meta-mono"><strong>@ticket.DispatchNumber</strong></span>
                                             @if (ticketHasOverride)
                                             {
                                                 <span class="schedule-status-pill ui-status ui-attention msap-inline-pill">Overridden</span>
@@ -300,7 +432,7 @@
                                             }
                                         </td>
                                         <td>@(bafOnly ? "—" : ticket.IsManualTariffRate ? "Manual" : "Table") / @(basicOnly ? "—" : ticket.IsManualBafRate ? "Manual" : "Table")</td>
-                                        <td class="@(netAmountOverridden ? "schedule-review-attention msap-cell-override" : "")">
+                                        <td class="billing-override-num @(netAmountOverridden ? "schedule-review-attention msap-cell-override" : "")">
                                             <strong>@(bafOnly ? ticket.BAFNetRevenue.ToString("N2") : basicOnly ? ticket.DispatchNetRevenue.ToString("N2") : ticket.TotalNetRevenue.ToString("N2"))</strong>
                                             @if (netAmountChange != null && !string.IsNullOrWhiteSpace(netAmountChange.Before))
                                             {
@@ -312,6 +444,100 @@
                             }
                         </tbody>
                     </table>
+                </div>
+                <div class="billing-charges-mobile">
+                    @foreach (var group in (Model.PaidDispatchTickets ?? []).GroupBy(t => t.Tugboat.TugboatName))
+                    {
+                        <div class="billing-charges-mobile-tug">
+                            <strong>@group.Key</strong>
+                            <span class="ui-caption ui-muted">@(group.First().Tugboat.IsCompanyOwned ? "Company-owned" : "Subcontractor")</span>
+                        </div>
+                        @foreach (var ticket in group)
+                        {
+                            var ticketChanges = billingChanges.Where(c =>
+                                c.Field.Contains($"Ticket_{ticket.DispatchTicketId}_", StringComparison.OrdinalIgnoreCase)
+                                || c.Field.Contains(ticket.DispatchNumber, StringComparison.OrdinalIgnoreCase)
+                                || c.Label.Contains(ticket.DispatchNumber, StringComparison.OrdinalIgnoreCase)).ToList();
+                            var ticketHasOverride = ticketChanges.Count > 0;
+                            var basicRateChange = ticketChanges.FirstOrDefault(c => c.Field.EndsWith("_DispatchRate", StringComparison.OrdinalIgnoreCase) || c.Field.EndsWith("_DispatchBasis", StringComparison.OrdinalIgnoreCase));
+                            var bafRateChange = ticketChanges.FirstOrDefault(c => c.Field.EndsWith("_BafRate", StringComparison.OrdinalIgnoreCase) || c.Field.EndsWith("_BafBasis", StringComparison.OrdinalIgnoreCase));
+                            var netAmountChange = ticketChanges.FirstOrDefault(c => c.Field.EndsWith("_NetAmount", StringComparison.OrdinalIgnoreCase));
+                            <div class="billing-charge-mobile-card @(ticketHasOverride ? "is-override" : "")">
+                                <div class="billing-charge-mobile-head">
+                                    <div>
+                                        <div class="ui-body"><strong>@MsapConstants.FormatServiceDisplay(ticket.Service?.ServiceNumber, ticket.Service?.ServiceName ?? "—", ticket.Tons)</strong></div>
+                                        <div class="ui-caption ui-muted billing-meta-mono">#@ticket.DispatchNumber</div>
+                                    </div>
+                                    @if (ticketHasOverride)
+                                    {
+                                        <span class="schedule-status-pill ui-status ui-attention">Overridden</span>
+                                    }
+                                </div>
+                                <div class="billing-charge-mobile-grid">
+                                    <div>
+                                        <span class="ui-caption ui-muted">Actual / billed hrs</span>
+                                        <div class="ui-body billing-num">@(ticket.RawDurationHours?.ToString("N2") ?? "—") / <strong>@ticket.TotalHours.ToString("N2")</strong></div>
+                                    </div>
+                                    <div>
+                                        <span class="ui-caption ui-muted">Source · Basic / BAF</span>
+                                        <div class="ui-body">@(bafOnly ? "—" : ticket.IsManualTariffRate ? "Manual" : "Table") / @(basicOnly ? "—" : ticket.IsManualBafRate ? "Manual" : "Table")</div>
+                                    </div>
+                                    <div>
+                                        <span class="ui-caption ui-muted">Basic rate</span>
+                                        <div class="ui-caption billing-num">
+                                            @if (bafOnly)
+                                            {
+                                                <span>—</span>
+                                            }
+                                            else
+                                            {
+                                                <strong>@ticket.DispatchRate.ToString("N2")</strong> <span>(@(ticket.DispatchChargeType ?? "Per hour"))</span>
+                                                if (ticket.IsSplitPackageTariff)
+                                                {
+                                                    <small class="ui-muted d-block">Special: per-call package split</small>
+                                                }
+                                            }
+                                            @if (basicRateChange != null && !string.IsNullOrWhiteSpace(basicRateChange.Before))
+                                            {
+                                                <small class="d-block">Revised from <strong>@basicRateChange.Before</strong></small>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <span class="ui-caption ui-muted">BAF rate</span>
+                                        <div class="ui-caption billing-num">
+                                            @if (basicOnly)
+                                            {
+                                                <span>—</span>
+                                            }
+                                            else
+                                            {
+                                                <strong>@ticket.BAFRate.ToString("N2")</strong> <span>(@(ticket.BAFChargeType ?? "Per hour"))</span>
+                                                if (ticket.WaiveBafMinimumHours)
+                                                {
+                                                    <small class="ui-muted d-block">Special: exact hrs (no 1-hr min)</small>
+                                                }
+                                            }
+                                            @if (bafRateChange != null && !string.IsNullOrWhiteSpace(bafRateChange.Before))
+                                            {
+                                                <small class="d-block">Revised from <strong>@bafRateChange.Before</strong></small>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="billing-charge-mobile-foot">
+                                    <span class="ui-caption ui-muted">After discount</span>
+                                    <div class="billing-override-num">
+                                        <div class="ui-body"><strong>@(bafOnly ? ticket.BAFNetRevenue.ToString("N2") : basicOnly ? ticket.DispatchNetRevenue.ToString("N2") : ticket.TotalNetRevenue.ToString("N2"))</strong></div>
+                                        @if (netAmountChange != null && !string.IsNullOrWhiteSpace(netAmountChange.Before))
+                                        {
+                                            <small class="ui-caption ui-muted">Revised from <strong>@netAmountChange.Before</strong></small>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
                 </div>
             </section>
             <section class="ui-panel ui-stack billing-totals-section" aria-label="Saved billing totals">
@@ -477,10 +703,12 @@
                         {
                             <details class="modern-card ui-card js-ticket-image-fold">
                                 <summary class="modern-card-header-action flex justify-between items-center w-full ui-card-header msap-details-summary">
-                                    <div class="flex items-center gap-2">
+                                    <div class="billing-ticket-summary-info">
                                         <span class="material-symbols-outlined text-primary" aria-hidden="true">image</span>
-                                        <span class="ui-body"><strong>Dispatch Ticket #@dt.DispatchNumber</strong></span>
-                                        <span class="ui-caption ui-muted">@(dt.Tugboat?.TugboatName ?? "—") · @(dt.Service != null ? MsapConstants.FormatServiceDisplay(dt.Service.ServiceNumber, dt.Service.ServiceName, dt.Tons) : "—")</span>
+                                        <div class="billing-ticket-summary-text">
+                                            <span class="ui-body"><strong>Dispatch Ticket #@dt.DispatchNumber</strong></span>
+                                            <span class="ui-caption ui-muted">@(dt.Tugboat?.TugboatName ?? "—") · @(dt.Service != null ? MsapConstants.FormatServiceDisplay(dt.Service.ServiceNumber, dt.Service.ServiceName, dt.Tons) : "—")</span>
+                                        </div>
                                     </div>
                                     <span class="material-symbols-outlined ui-muted js-fold-icon" aria-hidden="true">expand_more</span>
                                 </summary>

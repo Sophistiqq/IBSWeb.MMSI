@@ -37,11 +37,11 @@
             <header class="ui-page-header">
                 <nav aria-label="Breadcrumb"><ol class="ui-breadcrumb"><li><a asp-action="Index">Collections</a></li><li aria-current="page">@Model.MsapCollectionNumber</li></ol></nav>
                 <h1 class="ui-page-title" data-page-header>Receipt @Model.MsapCollectionNumber</h1>
-                <a asp-action="Index" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
                 <div class="ui-page-description flex items-center gap-2">
                     <span class="schedule-status-pill ui-status @(Model.PaymentStatus is "Returned" or "Voided" ? "ui-critical" : Model.PaymentStatus == "Cleared" ? "ui-complete" : "ui-attention")">@Model.PaymentStatus</span>
                     <span class="ui-caption ui-muted">@(Model.IsUndocumented ? "Undocumented" : "Documented") · @Model.Date.ToString(MsapConstants.Date_Format)</span>
                 </div>
+                <a asp-action="Index" class="modern-btn-secondary ui-page-action" data-ui-back>Back</a>
             </header>
             @if (Model.IsVoided)
             {
@@ -55,63 +55,65 @@
                     }
                 </div>
             }
-            <section class="ui-panel collection-heading @(Model.IsVoided ? "ui-critical" : Model.ClearedDate.HasValue ? "" : Model.ReturnedDate.HasValue && !Model.DepositDate.HasValue ? "ui-critical" : "ui-attention")" aria-label="Receipt actions">
-                <div>
-                    <h2 class="ui-section-title">Receipt banking</h2>
-                    <p class="ui-caption ui-muted">
-                        Banking updates this receipt once for all covered billings.
-                        @if (Model.PeriodStatus == MsapPeriodStatus.Adjusted)
-                        {
-                            <span class="schedule-status-pill ui-status ui-attention" title="Adjusted after period finalization">Adjusted</span>
-                        }
-                        else if (Model.PeriodStatus == MsapPeriodStatus.Final)
-                        {
-                            <span class="schedule-status-pill" title="Finalized month-end period">Final</span>
-                        }
-                    </p>
-                </div>
-                <div class="collection-actions">
-                    @if (canEdit)
-                    {
-                        <a asp-action="Edit" asp-route-id="@Model.MsapCollectionId" class="modern-btn-secondary"><span class="material-symbols-outlined" aria-hidden="true">edit</span> Edit receipt</a>
-                    }
-                    @if (canVoid)
-                    {
-                        <button type="button" class="modern-btn-error" id="btnVoidCollection"
-                            data-action="@Url.Action("Void", "Collection")"
-                            data-id="@Model.MsapCollectionId"
-                            data-number="@Model.MsapCollectionNumber"
-                            data-finalized="@(isFinalOrAdjusted ? "true" : "false")">
-                            <span class="material-symbols-outlined" aria-hidden="true">block</span> Void receipt
-                        </button>
-                    }
-                    @if (canBank && !Model.IsVoided && (!Model.IsMonthClosed || isFinalOrAdjusted) && !Model.ClearedDate.HasValue)
-                    {
-                        @if (!Model.DepositDate.HasValue)
-                        {
-                            <a asp-action="Banking" asp-route-id="@Model.MsapCollectionId" asp-route-bankingAction="@CollectionBankingAction.Deposit" data-collection-banking="@(Model.ReturnedDate.HasValue ? "Record redeposit" : "Record deposit")" class="modern-btn-primary"><span class="material-symbols-outlined" aria-hidden="true">account_balance</span> @(Model.ReturnedDate.HasValue ? "Record redeposit" : "Record deposit")</a>
-                        }
-                        else
-                        {
-                            @if (Model.CheckAmount > 0)
+            <section class="ui-panel ui-stack collection-banking-card @(Model.IsVoided ? "is-critical" : Model.ClearedDate.HasValue ? "is-cleared" : Model.ReturnedDate.HasValue && !Model.DepositDate.HasValue ? "is-critical" : "is-attention")" aria-label="Receipt actions">
+                <div class="collection-banking-head">
+                    <div class="collection-banking-title">
+                        <div class="collection-banking-title-row">
+                            <h2 class="ui-section-title mb-0">Receipt banking</h2>
+                            @if (Model.PeriodStatus == MsapPeriodStatus.Adjusted)
                             {
-                                <a asp-action="Banking" asp-route-id="@Model.MsapCollectionId" asp-route-bankingAction="@CollectionBankingAction.ReturnCheck" data-collection-banking="Record returned check" class="modern-btn-warning"><span class="material-symbols-outlined" aria-hidden="true">assignment_return</span> Return check</a>
+                                <span class="schedule-status-pill ui-status ui-attention" title="Adjusted after period finalization">Adjusted</span>
                             }
-                            <a asp-action="Banking" asp-route-id="@Model.MsapCollectionId" asp-route-bankingAction="@CollectionBankingAction.Clear" data-collection-banking="Record clearing" class="modern-btn-complete"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span> Record clearing</a>
+                            else if (Model.PeriodStatus == MsapPeriodStatus.Final)
+                            {
+                                <span class="schedule-status-pill" title="Finalized month-end period">Final</span>
+                            }
+                        </div>
+                        <p class="ui-caption ui-muted mb-0">Banking updates this receipt once for all covered billings.</p>
+                    </div>
+                    <div class="collection-banking-actions">
+                        @if (canEdit)
+                        {
+                            <a asp-action="Edit" asp-route-id="@Model.MsapCollectionId" class="modern-btn-secondary"><span class="material-symbols-outlined" aria-hidden="true">edit</span> Edit receipt</a>
                         }
-                    }
+                        @if (canVoid)
+                        {
+                            <button type="button" class="modern-btn-secondary collection-btn-danger" id="btnVoidCollection"
+                                data-action="@Url.Action("Void", "Collection")"
+                                data-id="@Model.MsapCollectionId"
+                                data-number="@Model.MsapCollectionNumber"
+                                data-finalized="@(isFinalOrAdjusted ? "true" : "false")">
+                                <span class="material-symbols-outlined" aria-hidden="true">block</span> Void receipt
+                            </button>
+                        }
+                        @if (canBank && !Model.IsVoided && (!Model.IsMonthClosed || isFinalOrAdjusted) && !Model.ClearedDate.HasValue)
+                        {
+                            @if (!Model.DepositDate.HasValue)
+                            {
+                                <a asp-action="Banking" asp-route-id="@Model.MsapCollectionId" asp-route-bankingAction="@CollectionBankingAction.Deposit" data-collection-banking="@(Model.ReturnedDate.HasValue ? "Record redeposit" : "Record deposit")" class="modern-btn-primary"><span class="material-symbols-outlined" aria-hidden="true">account_balance</span> @(Model.ReturnedDate.HasValue ? "Record redeposit" : "Record deposit")</a>
+                            }
+                            else
+                            {
+                                @if (Model.CheckAmount > 0)
+                                {
+                                    <a asp-action="Banking" asp-route-id="@Model.MsapCollectionId" asp-route-bankingAction="@CollectionBankingAction.ReturnCheck" data-collection-banking="Record returned check" class="modern-btn-secondary collection-btn-warning"><span class="material-symbols-outlined" aria-hidden="true">assignment_return</span> Return check</a>
+                                }
+                                <a asp-action="Banking" asp-route-id="@Model.MsapCollectionId" asp-route-bankingAction="@CollectionBankingAction.Clear" data-collection-banking="Record clearing" class="modern-btn-primary"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span> Record clearing</a>
+                            }
+                        }
+                    </div>
                 </div>
                 @if (Model.IsVoided)
                 {
-                    <p class="ui-caption ui-muted">This receipt has been voided. Any previously linked billings were released back to For Collection.</p>
+                    <p class="ui-caption ui-muted collection-banking-note">This receipt has been voided. Any previously linked billings were released back to For Collection.</p>
                 }
                 else if (Model.IsMonthClosed)
                 {
-                    <p class="ui-caption ui-muted">This receipt belongs to a closed period. Forward banking in an open month is allowed; reverting, editing, or voiding requires an authorized adjustment reason and memo.</p>
+                    <p class="ui-caption ui-muted collection-banking-note">This receipt belongs to a closed period. Forward banking in an open month is allowed; reverting, editing, or voiding requires an authorized adjustment reason and memo.</p>
                 }
                 else if (Model.ClearedDate.HasValue)
                 {
-                    <p class="ui-caption ui-muted">This receipt has cleared. Other receipts or unpaid bills may still remain on the COS.</p>
+                    <p class="ui-caption ui-muted collection-banking-note">This receipt has cleared. Other receipts or unpaid bills may still remain on the COS.</p>
                 }
             </section>
             <section class="ui-panel ui-stack" aria-labelledby="receiptDetailsHeading">
@@ -176,11 +178,11 @@
                         }
                     </section>
                     <section class="ui-panel ui-stack" aria-labelledby="depositDetailsHeading">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
+                        <div class="collection-deposit-head">
                             <h2 id="depositDetailsHeading" class="ui-section-title mb-0">Deposit and clearing</h2>
                             @if (canRevertBanking)
                             {
-                                <button type="button" class="modern-btn-error" id="btnRevertBanking"
+                                <button type="button" class="modern-btn-secondary collection-btn-danger" id="btnRevertBanking"
                                     data-action="@Url.Action("RevertBankingStep", "Collection")"
                                     data-id="@Model.MsapCollectionId"
                                     data-step="@(Model.ClearedDate.HasValue ? "Cleared" : "Deposited")"

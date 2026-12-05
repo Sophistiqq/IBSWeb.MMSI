@@ -88,7 +88,14 @@ if (typeof document !== 'undefined') $(function () {
         $('#summaryEwt').text(money(ewt)); $('#summaryWvat').text(money(wvat));
         $('#summaryAllocated').text(money(allocated)); $('#summaryRemaining').text(money(gross - allocated));
         const matches = CollectionAllocation.round(received - net) === 0;
-        $('#settlementStatus').text(matches ? 'Cash plus check matches the allocated net payments.' : `Cash plus check must equal ${money(net)} in allocated net payments.`).toggleClass('text-error', !matches);
+        const hasSelection = selected().length > 0;
+        $('#settlementStatus')
+            .text(matches ? 'Cash plus check matches the allocated net payments.' : `Cash plus check must equal ${money(net)} in allocated net payments.`)
+            .toggleClass('text-error', !matches);
+        $('#settlementStatusBox')
+            .toggleClass('is-matched', hasSelection && matches)
+            .toggleClass('is-error', !matches);
+        $('#settlementStatusIcon').text(!matches ? 'error' : hasSelection ? 'check_circle' : 'info');
         const needsCheck = paymentMode === 'check' || (paymentMode === 'split' && checkVal > 0);
         $('#checkDetailsSection').prop('hidden', !needsCheck);
         $('#CheckDate, #CheckNumber').prop('required', needsCheck && checkVal > 0);
@@ -104,26 +111,54 @@ if (typeof document !== 'undefined') $(function () {
 
     function render() {
         const body = $('#collectionBillings').empty();
-        bills.filter(visible).forEach(b => {
+        const mobileList = $('#collectionBillingsMobile').empty();
+        const visibleBills = bills.filter(visible);
+        visibleBills.forEach(b => {
             const row = $('<tr>').toggleClass('is-selected', b.selected).toggleClass('is-unavailable', !b.eligible);
             const checkbox = $('<input type="checkbox">').prop({ checked: b.selected, disabled: !b.eligible }).attr('aria-label', `Select ${b.msapBillingNumber}`);
             row.append($('<td>').append(checkbox));
-            row.append($('<td>').append($('<strong>').text(`${b.msapBillingNumber} / ${b.component}`), $('<p class="ui-caption ui-muted">').text(`${b.cosNumber || 'No COS reference'} / ${b.reason || 'Approved'}`)));
+            row.append($('<td>').append($('<strong>').text(`${b.msapBillingNumber} / ${b.component}`), $('<p class="ui-caption ui-muted collection-cos-meta">').text(`${b.cosNumber || 'No COS reference'} / ${b.reason || 'Approved'}`)));
             row.append($('<td>').text(money(b.amount)));
             row.append($('<td>').text(money(b.ewt)));
             row.append($('<td>').text(money(b.wvat)));
             row.append($('<td>').text(money(b.net)));
-            row.append($('<td>').text(b.eligible ? money(b.net) : 'Not eligible'));
+            row.append($('<td class="collection-net-pay">').text(b.eligible ? money(b.net) : 'Not eligible'));
             row.append($('<td>').text(money(b.selected ? 0 : b.amount))); body.append(row);
             checkbox.on('change', function () { b.selected = this.checked; render(); updateTotals(true); });
+
+            if (mobileList.length) {
+                const card = $('<div class="collection-bill-card">').toggleClass('is-selected', b.selected).toggleClass('is-unavailable', !b.eligible);
+                const mobileCheck = $('<input type="checkbox">').prop({ checked: b.selected, disabled: !b.eligible }).attr('aria-label', `Select ${b.msapBillingNumber}`);
+                mobileCheck.on('change', function () { b.selected = this.checked; render(); updateTotals(true); });
+                const head = $('<label class="collection-bill-card-head">').append(
+                    mobileCheck,
+                    $('<div class="collection-bill-card-title">').append(
+                        $('<strong>').text(`${b.msapBillingNumber} / ${b.component}`),
+                        $('<span class="ui-caption ui-muted collection-cos-meta">').text(`${b.cosNumber || 'No COS reference'} / ${b.reason || 'Approved'}`)
+                    )
+                );
+                const grid = $('<div class="collection-bill-card-grid">').append(
+                    $('<div>').append($('<span class="ui-caption ui-muted">').text('Gross balance'), $('<span class="collection-num">').text(money(b.amount))),
+                    $('<div>').append($('<span class="ui-caption ui-muted">').text('Net available'), $('<span class="collection-num">').text(money(b.net))),
+                    $('<div>').append($('<span class="ui-caption ui-muted">').text('EWT'), $('<span class="collection-num">').text(money(b.ewt))),
+                    $('<div>').append($('<span class="ui-caption ui-muted">').text('WVAT'), $('<span class="collection-num">').text(money(b.wvat))),
+                    $('<div>').append($('<span class="ui-caption ui-muted">').text('Full net payment'), $('<strong class="collection-num collection-net-pay">').text(b.eligible ? money(b.net) : 'Not eligible')),
+                    $('<div>').append($('<span class="ui-caption ui-muted">').text('Balance after'), $('<span class="collection-num">').text(money(b.selected ? 0 : b.amount)))
+                );
+                card.append(head, grid);
+                mobileList.append(card);
+            }
         });
-        if (!body.children().length) {
+        if (!visibleBills.length) {
             const emptyText = loading
                 ? 'Loading billings...'
                 : !$('#CustomerId').val()
                     ? 'Select a service customer to load approved billings.'
                     : 'No billings match the current filters.';
             body.append($('<tr>').append($('<td colspan="8">').text(emptyText)));
+            if (mobileList.length) {
+                mobileList.append($('<p class="ui-caption ui-muted collection-bill-empty">').text(emptyText));
+            }
         }
         const eligible = bills.filter(b => b.eligible && visible(b));
         $('#selectAllBillings').prop({ checked: eligible.length > 0 && eligible.every(b => b.selected), indeterminate: eligible.some(b => b.selected) && !eligible.every(b => b.selected), disabled: !eligible.length });

@@ -4,6 +4,15 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
+## [v0.1.4] - 2026-12-05
+
+### Changed
+- **Billing Review (`Override Review`, `Approval Strip`, & Mobile Cards):** Redesigned the **Overridden values flagged for review & approval** card with a soft amber icon badge, change count pill, signed color-coded **Delta** column, strikethrough previous **Total Billing Amount**, and a revision/reason footer; added stacked mobile cards for both overrides and **Basic and BAF charges**, refined the 3-step approval banner and overridden totals cards, and aligned mobile header buttons side-by-side.
+- **Record Collection & Collection Details (`Create` / `Edit` / `Preview`):** Updated **Record collection** with a 5/4/3 filter bar, bordered **Billing allocation** card with mobile selectable cards, 7/5 payment and settlement layout with a live match/mismatch status banner, and 50/50 mobile footer actions; refined **Receipt banking** on Collection Details so **Record deposit / redeposit**, **Record clearing**, **Return check**, **Void receipt**, and **Revert banking step** follow a clean, consistent MSAP button hierarchy.
+- **Vessel Schedules Board (`1440p`, `1024p`, & Mobile Feed):** Slimmed desktop/laptop day columns so 5–6 days fit comfortably at once with a crisp **Today** highlight and centered empty-day states, and converted the mobile view from a sideways carousel into a vertical day schedule feed that keeps breadcrumbs, location, **Today**, and **Search & Filters** accessible while hiding empty days in multi-day ranges.
+
+---
+
 ## [v0.1.3] - 2026-12-04
 
 ### Added
