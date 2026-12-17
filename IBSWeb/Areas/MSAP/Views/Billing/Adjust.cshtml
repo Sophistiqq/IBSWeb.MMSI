@@ -349,9 +349,14 @@
             </section>
 
             <section class="modern-card ui-card" aria-labelledby="adjustAuthHeading">
-                <div class="modern-card-header-info ui-card-header">
-                    <span class="material-symbols-outlined text-primary" aria-hidden="true">verified_user</span>
-                    <h2 id="adjustAuthHeading" class="modern-headline-md ui-section-title">Authorization &amp; justification (required)</h2>
+                <div class="modern-card-header-action flex justify-between items-center w-full flex-wrap gap-2 ui-card-header">
+                    <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-primary" aria-hidden="true">verified_user</span>
+                        <h2 id="adjustAuthHeading" class="modern-headline-md ui-section-title">Authorization &amp; justification (required)</h2>
+                    </div>
+                    <button type="button" class="modern-btn-secondary" id="btnPrintAuthForm" data-action="@Url.Action("AuthorizationForm")">
+                        <span class="material-symbols-outlined" aria-hidden="true">print</span> Print authorization form
+                    </button>
                 </div>
                 <div class="modern-card-body ui-card-body ui-stack">
                     <div class="ui-field">
@@ -361,7 +366,7 @@
                     <div class="ui-field">
                         <label asp-for="AuthorizationFile" class="modern-label ui-label">Signed authorization document (.pdf, .png, .jpg, .jpeg, max 10 MB) *</label>
                         <input asp-for="AuthorizationFile" type="file" accept=".pdf,.png,.jpg,.jpeg" class="modern-input ui-input" id="adjustAuthFile" required />
-                        <span class="ui-caption ui-muted" id="adjustFileHelp">No file selected.</span>
+                        <span class="ui-caption ui-muted" id="adjustFileHelp">No file selected. Need a form to sign? Click &ldquo;Print authorization form&rdquo; above to preview a pre-filled US Letter copy.</span>
                     </div>
                 </div>
             </section>
@@ -409,6 +414,7 @@
             const reasonInput = document.getElementById('adjustReason');
             const fileInput = document.getElementById('adjustAuthFile');
             const fileHelp = document.getElementById('adjustFileHelp');
+            const printAuthBtn = document.getElementById('btnPrintAuthForm');
             let isSubmitting = false;
             let lastEligibleBasicGross = 0;
             let lastEligibleBafGross = 0;
@@ -686,10 +692,40 @@
                 inputEl.addEventListener('input', recalculateTotals);
             });
 
+            if (printAuthBtn) {
+                printAuthBtn.addEventListener('click', function () {
+                    const actionUrl = printAuthBtn.dataset.action;
+                    if (!actionUrl) {
+                        return;
+                    }
+                    const previewForm = document.createElement('form');
+                    previewForm.method = 'POST';
+                    previewForm.action = actionUrl;
+                    previewForm.target = '_blank';
+                    previewForm.hidden = true;
+
+                    const formData = new FormData(form);
+                    formData.forEach(function (value, key) {
+                        if (typeof value !== 'string') {
+                            return;
+                        }
+                        const hiddenInput = document.createElement('input');
+                        hiddenInput.type = 'hidden';
+                        hiddenInput.name = key;
+                        hiddenInput.value = value;
+                        previewForm.appendChild(hiddenInput);
+                    });
+
+                    document.body.appendChild(previewForm);
+                    previewForm.submit();
+                    document.body.removeChild(previewForm);
+                });
+            }
+
             fileInput.addEventListener('change', function () {
                 const file = fileInput.files && fileInput.files[0];
                 if (!file) {
-                    fileHelp.textContent = 'No file selected.';
+                    fileHelp.textContent = 'No file selected. Need a form to sign? Click "Print authorization form" above to preview a pre-filled US Letter copy.';
                     return;
                 }
                 const sizeMb = (file.size / (1024 * 1024)).toFixed(2);

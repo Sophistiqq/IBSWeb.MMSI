@@ -1482,6 +1482,493 @@ namespace IBS.Services.MSAP
             }
         }
 
+        public async Task<ServiceResult<BillingAdjustmentAuthorizationFormViewModel>> BuildAdjustmentAuthorizationFormAsync(
+            int billingId,
+            BillingAdjustViewModel? proposed,
+            string preparedBy,
+            string? mode,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var requested = await GetBillingByIdAsync(billingId, cancellationToken);
+                if (requested == null)
+                {
+                    return ServiceResult<BillingAdjustmentAuthorizationFormViewModel>.Failure("Billing not found.", ServiceResultStatus.NotFound);
+                }
+
+                var primaryBill = requested.BasicBillingId.HasValue
+                    ? await GetBillingByIdAsync(requested.BasicBillingId.Value, cancellationToken) ?? requested
+                    : requested;
+                var bafBill = requested.BasicBillingId.HasValue
+                    ? requested
+                    : primaryBill.BafBilling != null
+                        ? await GetBillingByIdAsync(primaryBill.BafBilling.MsapBillingId, cancellationToken)
+                        : null;
+
+                primaryBill = await PopulateTicketListsAsync(primaryBill, cancellationToken);
+                var currentTickets = (primaryBill.PaidDispatchTickets ?? [])
+                    .DistinctBy(t => t.DispatchTicketId)
+                    .OrderBy(t => t.DateLeft)
+                    .ThenBy(t => t.DispatchTicketId)
+                    .ToList();
+
+                var schedule = primaryBill.CustomerOrderSlipId.HasValue
+                    ? await unitOfWork.VesselSchedule.GetAsync(s => s.CustomerOrderSlipId == primaryBill.CustomerOrderSlipId.Value, cancellationToken)
+                    : null;
+
+                var effectiveMode = string.IsNullOrWhiteSpace(mode)
+                    ? proposed == null && primaryBill.Status == MsapConstants.BillingStatus.ForCollection ? "reopen" : "adjust"
+                    : mode.Trim().ToLowerInvariant();
+                var isReopen = string.Equals(effectiveMode, "reopen", StringComparison.OrdinalIgnoreCase);
+
+                var currentBasicGross = currentTickets.Sum(t => t.DispatchBillingAmount);
+                var currentBafGross = currentTickets.Sum(t => t.BAFBillingAmount);
+                var currentBasicNet = currentTickets.Count > 0 ? currentTickets.Sum(t => t.DispatchNetRevenue) : primaryBill.DispatchAmount;
+                var currentBafNet = currentTickets.Count > 0 ? currentTickets.Sum(t => t.BAFNetRevenue) : primaryBill.BAFAmount + (bafBill?.BAFAmount ?? 0m);
+                var currentDiscount = currentTickets.Count > 0
+                    ? currentTickets.Sum(t => (t.DispatchBillingAmount - t.DispatchNetRevenue) + (t.BAFBillingAmount - t.BAFNetRevenue))
+                    : primaryBill.Discount + (bafBill?.Discount ?? 0m);
+                var currentNetTotal = currentTickets.Count > 0
+                    ? currentTickets.Sum(t => t.TotalNetRevenue)
+                    : primaryBill.Amount + (bafBill?.Amount ?? 0m);
+
+                var proposedBasicGross = currentBasicGross;
+                var proposedBafGross = currentBafGross;
+                var proposedDiscount = currentDiscount;
+                var proposedNetTotal = currentNetTotal;
+
+                var changes = new List<BillingAdjustmentChangeRow>();
+                var subconWarnings = new List<string>();
+                var ticketRows = new List<BillingAdjustmentTicketRow>();
+
+                static bool IsSubconTicket(DispatchTicket t)
+                {
+                    return t.Tugboat is { IsCompanyOwned: false, TugboatOwnerId: not null };
+                }
+
+                static string FormatScope(bool onTariff, bool onBaf)
+                {
+                    return (onTariff, onBaf) switch
+                    {
+                        (true, true) => "Total (Basic & BAF)",
+                        (true, false) => "Basic (Tariff) only",
+                        (false, true) => "BAF only",
+                        _ => "None"
+                    };
+                }
+
+                static string? FormatSignedDelta(decimal before, decimal after, bool isPercent = false)
+                {
+                    var delta = after - before;
+                    if (delta == 0m)
+                    {
+                        return null;
+                    }
+
+                    var sign = delta > 0m ? "+" : string.Empty;
+                    return isPercent ? $"{sign}{delta:N2}%" : $"{sign}₱{delta:N2}";
+                }
+
+                if (proposed != null)
+                {
+                    var normalizedDiscountType = string.Equals(proposed.DiscountType, "Flat", StringComparison.OrdinalIgnoreCase)
+                        ? "Flat"
+                        : "Percentage";
+                    var isFlatDiscount = string.Equals(normalizedDiscountType, "Flat", StringComparison.OrdinalIgnoreCase);
+                    var clampedDiscountPct = Math.Clamp(proposed.CosDiscountPercent, 0m, 100m);
+                    var effectiveDiscount = proposed.SkipCosDiscount || isFlatDiscount ? 0m : clampedDiscountPct;
+                    var effectiveFlatTariff = !proposed.SkipCosDiscount && isFlatDiscount && proposed.DiscountOnTariff
+                        ? Math.Round(Math.Max(0m, proposed.FlatDiscountTariff), 2)
+                        : 0m;
+                    var effectiveFlatBaf = !proposed.SkipCosDiscount && isFlatDiscount && proposed.DiscountOnBaf
+                        ? Math.Round(Math.Max(0m, proposed.FlatDiscountBaf), 2)
+                        : 0m;
+
+                    var currentDiscountType = string.Equals(primaryBill.DiscountType, "Flat", StringComparison.OrdinalIgnoreCase)
+                        ? "Flat"
+                        : "Percentage";
+                    if (!string.Equals(currentDiscountType, normalizedDiscountType, StringComparison.OrdinalIgnoreCase))
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "Discount Mode",
+                            Before = currentDiscountType,
+                            After = normalizedDiscountType
+                        });
+                    }
+
+                    if (!isFlatDiscount)
+                    {
+                        var prevEligibleGross = currentTickets
+                            .Where(t => primaryBill.IncludeSubconInDiscount || !IsSubconTicket(t))
+                            .Sum(t => (primaryBill.DiscountOnTariff ? t.DispatchBillingAmount : 0m)
+                                + (primaryBill.DiscountOnBaf ? t.BAFBillingAmount : 0m));
+                        var prevDiscount = schedule != null
+                            ? (schedule.SkipCosDiscount ? 0m : (schedule.CosDiscountPercent ?? 0m))
+                            : (currentDiscount > 0m && prevEligibleGross > 0m
+                                ? Math.Round((currentDiscount / prevEligibleGross) * 100m, 2)
+                                : 0m);
+                        if (prevDiscount != effectiveDiscount)
+                        {
+                            changes.Add(new BillingAdjustmentChangeRow
+                            {
+                                Label = "Customer Discount %",
+                                Before = $"{prevDiscount:N2}%",
+                                After = $"{effectiveDiscount:N2}%",
+                                Delta = FormatSignedDelta(prevDiscount, effectiveDiscount, isPercent: true)
+                            });
+                        }
+                    }
+                    else if (primaryBill.FlatDiscountTariff != effectiveFlatTariff || primaryBill.FlatDiscountBaf != effectiveFlatBaf)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "Flat Discount (Basic / BAF)",
+                            Before = $"₱{primaryBill.FlatDiscountTariff:N2} / ₱{primaryBill.FlatDiscountBaf:N2}",
+                            After = $"₱{effectiveFlatTariff:N2} / ₱{effectiveFlatBaf:N2}",
+                            Delta = FormatSignedDelta(primaryBill.FlatDiscountTariff + primaryBill.FlatDiscountBaf, effectiveFlatTariff + effectiveFlatBaf)
+                        });
+                    }
+
+                    if (primaryBill.IncludeSubconInDiscount != proposed.IncludeSubconInDiscount)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "Subcon Discount Eligibility",
+                            Before = primaryBill.IncludeSubconInDiscount ? "Included" : "Excluded",
+                            After = proposed.IncludeSubconInDiscount ? "Included" : "Excluded"
+                        });
+                    }
+
+                    if (primaryBill.DiscountOnTariff != proposed.DiscountOnTariff || primaryBill.DiscountOnBaf != proposed.DiscountOnBaf)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "Discount Scope",
+                            Before = FormatScope(primaryBill.DiscountOnTariff, primaryBill.DiscountOnBaf),
+                            After = FormatScope(proposed.DiscountOnTariff, proposed.DiscountOnBaf)
+                        });
+                    }
+
+                    var simulatedTickets = currentTickets.Select(t => new DispatchTicket
+                    {
+                        DispatchTicketId = t.DispatchTicketId,
+                        DispatchNumber = t.DispatchNumber,
+                        TotalHours = t.TotalHours,
+                        RawDurationHours = t.RawDurationHours,
+                        WaiveBafMinimumHours = t.WaiveBafMinimumHours,
+                        Tons = t.Tons,
+                        Service = t.Service,
+                        Tugboat = t.Tugboat,
+                        OtherTugChargeLine = t.OtherTugChargeLine,
+                        DispatchChargeType = t.DispatchChargeType,
+                        BAFChargeType = t.BAFChargeType,
+                        DispatchRate = t.DispatchRate,
+                        BAFRate = t.BAFRate,
+                        DispatchDiscount = t.DispatchDiscount,
+                        BAFDiscount = t.BAFDiscount,
+                        DispatchBillingAmount = t.DispatchBillingAmount,
+                        BAFBillingAmount = t.BAFBillingAmount,
+                        DispatchNetRevenue = t.DispatchNetRevenue,
+                        BAFNetRevenue = t.BAFNetRevenue,
+                        TotalBilling = t.TotalBilling,
+                        TotalNetRevenue = t.TotalNetRevenue
+                    }).ToList();
+
+                    var ticketInputs = (proposed.Tickets ?? []).ToDictionary(t => t.DispatchTicketId);
+                    var basisDiffs = new List<MsapFieldChange>();
+
+                    foreach (var sim in simulatedTickets)
+                    {
+                        if (ticketInputs.TryGetValue(sim.DispatchTicketId, out var ticketInput))
+                        {
+                            ApplyTicketBasisChange(sim, ticketInput.DispatchChargeType, ticketInput.BAFChargeType, "Dispatch Basis", basisDiffs);
+
+                            var proposedDispatchRate = Math.Max(0m, ticketInput.DispatchRate);
+                            var proposedBafRate = Math.Max(0m, ticketInput.BAFRate);
+
+                            if (sim.DispatchRate != proposedDispatchRate)
+                            {
+                                changes.Add(new BillingAdjustmentChangeRow
+                                {
+                                    Label = $"{sim.DispatchNumber} Tariff Rate",
+                                    Before = $"₱{sim.DispatchRate:N2}",
+                                    After = $"₱{proposedDispatchRate:N2}",
+                                    Delta = FormatSignedDelta(sim.DispatchRate, proposedDispatchRate)
+                                });
+                            }
+
+                            if (sim.BAFRate != proposedBafRate)
+                            {
+                                changes.Add(new BillingAdjustmentChangeRow
+                                {
+                                    Label = $"{sim.DispatchNumber} BAF Rate",
+                                    Before = $"₱{sim.BAFRate:N2}",
+                                    After = $"₱{proposedBafRate:N2}",
+                                    Delta = FormatSignedDelta(sim.BAFRate, proposedBafRate)
+                                });
+                            }
+
+                            sim.DispatchRate = proposedDispatchRate;
+                            sim.BAFRate = proposedBafRate;
+                        }
+
+                        if (!isFlatDiscount)
+                        {
+                            var applyForTicket = proposed.IncludeSubconInDiscount || !IsSubconTicket(sim);
+                            ScheduledTicketCharges.ApplyDiscount(
+                                sim,
+                                applyForTicket ? effectiveDiscount : 0m,
+                                applyForTicket && proposed.DiscountOnTariff,
+                                applyForTicket && proposed.DiscountOnBaf);
+                        }
+                    }
+
+                    foreach (var diff in basisDiffs)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = diff.Label,
+                            Before = diff.Before ?? "—",
+                            After = diff.After ?? "—"
+                        });
+                    }
+
+                    if (isFlatDiscount)
+                    {
+                        bool IsEligible(DispatchTicket t)
+                        {
+                            return proposed.IncludeSubconInDiscount || !IsSubconTicket(t);
+                        }
+
+                        ScheduledTicketCharges.ApplyFlatDiscount(
+                            simulatedTickets,
+                            IsEligible,
+                            effectiveFlatTariff,
+                            effectiveFlatBaf,
+                            proposed.DiscountOnTariff,
+                            proposed.DiscountOnBaf);
+                    }
+
+                    proposedBasicGross = simulatedTickets.Sum(t => t.DispatchBillingAmount);
+                    proposedBafGross = simulatedTickets.Sum(t => t.BAFBillingAmount);
+                    var proposedBasicNet = simulatedTickets.Sum(t => t.DispatchNetRevenue);
+                    var proposedBafNet = simulatedTickets.Sum(t => t.BAFNetRevenue);
+                    proposedDiscount = simulatedTickets.Sum(t => (t.DispatchBillingAmount - t.DispatchNetRevenue) + (t.BAFBillingAmount - t.BAFNetRevenue));
+                    proposedNetTotal = simulatedTickets.Sum(t => t.TotalNetRevenue);
+
+                    if (currentDiscount != proposedDiscount)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "Total Discount Applied",
+                            Before = $"₱{currentDiscount:N2}",
+                            After = $"₱{proposedDiscount:N2}",
+                            Delta = FormatSignedDelta(currentDiscount, proposedDiscount)
+                        });
+                    }
+
+                    if (currentBasicNet != proposedBasicNet)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "Basic Charges After Discount",
+                            Before = $"₱{currentBasicNet:N2}",
+                            After = $"₱{proposedBasicNet:N2}",
+                            Delta = FormatSignedDelta(currentBasicNet, proposedBasicNet)
+                        });
+                    }
+
+                    if (currentBafNet != proposedBafNet)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "BAF Charges After Discount",
+                            Before = $"₱{currentBafNet:N2}",
+                            After = $"₱{proposedBafNet:N2}",
+                            Delta = FormatSignedDelta(currentBafNet, proposedBafNet)
+                        });
+                    }
+
+                    if (currentNetTotal != proposedNetTotal)
+                    {
+                        changes.Add(new BillingAdjustmentChangeRow
+                        {
+                            Label = "Total Billing Amount",
+                            Before = $"₱{currentNetTotal:N2}",
+                            After = $"₱{proposedNetTotal:N2}",
+                            Delta = FormatSignedDelta(currentNetTotal, proposedNetTotal),
+                            IsTotal = true
+                        });
+                    }
+
+                    for (var i = 0; i < currentTickets.Count; i++)
+                    {
+                        var curr = currentTickets[i];
+                        var sim = simulatedTickets[i];
+                        var isSubcon = IsSubconTicket(curr);
+                        var subconCost = curr.OtherTugChargeLine?.Amount;
+                        var isBelowCost = isSubcon && subconCost.HasValue && sim.TotalNetRevenue < subconCost.Value;
+                        if (isBelowCost)
+                        {
+                            subconWarnings.Add($"{curr.DispatchNumber} (Proposed net ₱{sim.TotalNetRevenue:N2} is below Subcon AP cost ₱{subconCost!.Value:N2})");
+                        }
+
+                        var rowChanged = !string.Equals(curr.DispatchChargeType ?? "Per hour", sim.DispatchChargeType ?? "Per hour", StringComparison.Ordinal)
+                            || !string.Equals(curr.BAFChargeType ?? "Per hour", sim.BAFChargeType ?? "Per hour", StringComparison.Ordinal)
+                            || curr.DispatchRate != sim.DispatchRate
+                            || curr.BAFRate != sim.BAFRate
+                            || curr.TotalNetRevenue != sim.TotalNetRevenue;
+
+                        ticketRows.Add(new BillingAdjustmentTicketRow
+                        {
+                            DispatchNumber = curr.DispatchNumber,
+                            TugboatName = curr.Tugboat?.TugboatName ?? "—",
+                            ServiceName = MsapConstants.FormatServiceDisplay(curr.Service?.ServiceNumber, curr.Service?.ServiceName ?? "—", curr.Tons),
+                            TotalHours = curr.TotalHours,
+                            CurrentBasicBasis = curr.DispatchChargeType ?? "Per hour",
+                            ProposedBasicBasis = sim.DispatchChargeType ?? "Per hour",
+                            CurrentBasicRate = curr.DispatchRate,
+                            ProposedBasicRate = sim.DispatchRate,
+                            CurrentBafBasis = curr.BAFChargeType ?? "Per hour",
+                            ProposedBafBasis = sim.BAFChargeType ?? "Per hour",
+                            CurrentBafRate = curr.BAFRate,
+                            ProposedBafRate = sim.BAFRate,
+                            CurrentNet = curr.TotalNetRevenue,
+                            ProposedNet = sim.TotalNetRevenue,
+                            IsChanged = rowChanged,
+                            IsSubcon = isSubcon,
+                            IsBelowSubconCost = isBelowCost
+                        });
+                    }
+                }
+                else
+                {
+                    foreach (var curr in currentTickets)
+                    {
+                        ticketRows.Add(new BillingAdjustmentTicketRow
+                        {
+                            DispatchNumber = curr.DispatchNumber,
+                            TugboatName = curr.Tugboat?.TugboatName ?? "—",
+                            ServiceName = MsapConstants.FormatServiceDisplay(curr.Service?.ServiceNumber, curr.Service?.ServiceName ?? "—", curr.Tons),
+                            TotalHours = curr.TotalHours,
+                            CurrentBasicBasis = curr.DispatchChargeType ?? "Per hour",
+                            ProposedBasicBasis = curr.DispatchChargeType ?? "Per hour",
+                            CurrentBasicRate = curr.DispatchRate,
+                            ProposedBasicRate = curr.DispatchRate,
+                            CurrentBafBasis = curr.BAFChargeType ?? "Per hour",
+                            ProposedBafBasis = curr.BAFChargeType ?? "Per hour",
+                            CurrentBafRate = curr.BAFRate,
+                            ProposedBafRate = curr.BAFRate,
+                            CurrentNet = curr.TotalNetRevenue,
+                            ProposedNet = curr.TotalNetRevenue,
+                            IsChanged = false,
+                            IsSubcon = IsSubconTicket(curr),
+                            IsBelowSubconCost = false
+                        });
+                    }
+                }
+
+                var isFinalized = primaryBill.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted
+                    || (bafBill?.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted);
+                var periodLabel = primaryBill.PeriodStatus switch
+                {
+                    MsapPeriodStatus.Final => "Finalized Period",
+                    MsapPeriodStatus.Adjusted => "Adjusted Period",
+                    _ => isFinalized ? "Finalized Period" : "Open Period"
+                };
+
+                string? triggerLabel = null;
+                string? triggerRemarks = null;
+                if (isReopen)
+                {
+                    triggerLabel = "Reopen Approved Billing";
+                    triggerRemarks = isFinalized
+                        ? "Finalized-period billing requires signed authorization prior to reopening."
+                        : "Reopening returns billing to For Posting and voids its recorded Sales Book entry.";
+                }
+                else if (primaryBill.RejectedAt.HasValue)
+                {
+                    var rejectedBy = !string.IsNullOrWhiteSpace(primaryBill.RejectedByUser?.Name)
+                        ? primaryBill.RejectedByUser.Name.Trim()
+                        : primaryBill.RejectedByUser?.UserName ?? primaryBill.RejectedByUserId ?? "Reviewer";
+                    triggerLabel = $"Revision Requested by {rejectedBy} ({primaryBill.RejectedAt.Value:dd MMM yyyy HH:mm})";
+                    triggerRemarks = primaryBill.RejectionReason;
+                }
+                else if (primaryBill.UnpostedDate.HasValue)
+                {
+                    var unpostedBy = string.IsNullOrWhiteSpace(primaryBill.UnpostedBy) ? "Finance" : primaryBill.UnpostedBy;
+                    triggerLabel = $"Reopened by {unpostedBy} ({primaryBill.UnpostedDate.Value:dd MMM yyyy HH:mm})";
+                    triggerRemarks = primaryBill.UnpostRemarks;
+                }
+
+                var cos = primaryBill.CustomerOrderSlip;
+                if (cos == null)
+                {
+                    var ticketCosId = currentTickets.Select(t => t.CustomerOrderSlipId).FirstOrDefault(cid => cid.HasValue);
+                    if (ticketCosId.HasValue)
+                    {
+                        cos = await unitOfWork.CustomerOrderSlip.GetAsync(c => c.CustomerOrderSlipId == ticketCosId.Value, cancellationToken);
+                    }
+                }
+
+                var cosNumber = !string.IsNullOrWhiteSpace(cos?.CustomerOrderSlipNumber)
+                    ? cos.CustomerOrderSlipNumber
+                    : !string.IsNullOrWhiteSpace(cos?.COSNumber)
+                        ? cos.COSNumber
+                        : null;
+
+                var nextRevision = primaryBill.Revision + 1;
+                var formRef = $"{(isReopen ? "REOPEN" : "ADJ")}-{primaryBill.MsapBillingNumber}-R{nextRevision}";
+
+                var formVm = new BillingAdjustmentAuthorizationFormViewModel
+                {
+                    MsapBillingId = requested.MsapBillingId,
+                    MsapBillingNumber = primaryBill.MsapBillingNumber,
+                    BafBillingNumber = bafBill?.MsapBillingNumber,
+                    FormReference = formRef,
+                    GeneratedAt = DateTimeHelper.GetCurrentPhilippineTime(),
+                    PreparedBy = string.IsNullOrWhiteSpace(preparedBy) ? "System" : preparedBy,
+                    Mode = effectiveMode,
+                    IsFinalizedPeriod = isFinalized,
+                    PeriodStatusLabel = periodLabel,
+                    BillingDate = primaryBill.Date,
+                    CustomerName = primaryBill.Customer?.CustomerName ?? "—",
+                    BillToName = primaryBill.Principal?.PrincipalName ?? primaryBill.Customer?.CustomerName ?? "—",
+                    VesselName = primaryBill.Vessel?.VesselName ?? "—",
+                    VoyageNumber = primaryBill.VoyageNumber,
+                    PortName = primaryBill.Port?.PortName ?? "—",
+                    TerminalName = primaryBill.Terminal?.TerminalName ?? "—",
+                    COSNumber = cosNumber,
+                    CurrentRevision = primaryBill.Revision,
+                    ProposedRevision = nextRevision,
+                    TriggerLabel = triggerLabel,
+                    TriggerRemarks = triggerRemarks,
+                    Reason = string.IsNullOrWhiteSpace(proposed?.Reason) ? null : proposed.Reason.Trim(),
+                    HasProposedChanges = changes.Count > 0,
+                    Changes = changes,
+                    Tickets = ticketRows,
+                    SubconMarginWarnings = subconWarnings,
+                    CurrentBasicGross = currentBasicGross,
+                    ProposedBasicGross = proposedBasicGross,
+                    CurrentBafGross = currentBafGross,
+                    ProposedBafGross = proposedBafGross,
+                    CurrentDiscount = currentDiscount,
+                    ProposedDiscount = proposedDiscount,
+                    CurrentNetTotal = currentNetTotal,
+                    ProposedNetTotal = proposedNetTotal
+                };
+
+                return ServiceResult<BillingAdjustmentAuthorizationFormViewModel>.Success(formVm);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to build adjustment authorization form for billing {Id}", billingId);
+                return ServiceResult<BillingAdjustmentAuthorizationFormViewModel>.Failure(ExceptionHelper.GetErrorMessage(ex));
+            }
+        }
+
         public async Task<ServiceResult> PostBillingAsync(int id, string username, CancellationToken cancellationToken, string approverUserId, int reviewedRevision)
         {
             try

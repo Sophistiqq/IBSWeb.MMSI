@@ -6,6 +6,9 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ## [v0.1.5] - 2026-12-07
 
+### Added
+- **Printable Billing Adjustment Authorization Form:** Added a US Letter printable authorization form (Prepared By / Approved By) accessible from **Adjust billing** (pre-filled with live Before vs. Proposed rate, basis, discount, and net billing variance) and from finalized-period **Reopen for revision** on Billing Review so staff can print, sign, and upload the required authorization document directly.
+
 ### Changed
 - **Vessel Schedule Review Cleanup:** Removed deprecated schedule-level manual rate counters, review cards, and the unused **Adopt table rate** action from Schedule Details since rates are managed exclusively in the Rate Editor.
 

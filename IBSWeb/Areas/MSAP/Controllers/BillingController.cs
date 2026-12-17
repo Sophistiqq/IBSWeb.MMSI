@@ -8,9 +8,11 @@ using IBS.Services.MSAP.AccessControl;
 using IBS.Services.MSAP.Attributes;
 using IBS.Utility.MSAP.Constants;
 using IBS.Utility.MSAP.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using OfficeOpenXml;
 using OfficeOpenXml.Style;
+using ApplicationUser = IBS.Models.ApplicationUser;
 
 namespace IBSWeb.Areas.MSAP.Controllers
 {
@@ -443,6 +445,53 @@ namespace IBSWeb.Areas.MSAP.Controllers
 
             TempData["success"] = result.Message;
             return RedirectToAction(nameof(Review), new { id = model.MsapBillingId });
+        }
+
+        [HttpGet]
+        [RequireAnyAccess(ProcedureEnum.CreateBilling, ProcedureEnum.ReverseBilling)]
+        public async Task<IActionResult> AuthorizationForm(
+            int id,
+            [FromServices] UserManager<ApplicationUser> userManager,
+            CancellationToken cancellationToken,
+            string? mode = null)
+        {
+            var preparedBy = await ResolvePreparedByNameAsync(userManager);
+            var result = await billingService.BuildAdjustmentAuthorizationFormAsync(id, null, preparedBy, mode, cancellationToken);
+            if (!result.IsSuccess || result.Data == null)
+            {
+                return result.Status == ServiceResultStatus.NotFound ? NotFound() : BadRequest(result.Message);
+            }
+
+            return View("AuthorizationForm", result.Data);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequireAccess(ProcedureEnum.CreateBilling)]
+        public async Task<IActionResult> AuthorizationForm(
+            BillingAdjustViewModel model,
+            [FromServices] UserManager<ApplicationUser> userManager,
+            CancellationToken cancellationToken)
+        {
+            var preparedBy = await ResolvePreparedByNameAsync(userManager);
+            var result = await billingService.BuildAdjustmentAuthorizationFormAsync(model.MsapBillingId, model, preparedBy, "adjust", cancellationToken);
+            if (!result.IsSuccess || result.Data == null)
+            {
+                return result.Status == ServiceResultStatus.NotFound ? NotFound() : BadRequest(result.Message);
+            }
+
+            return View("AuthorizationForm", result.Data);
+        }
+
+        private async Task<string> ResolvePreparedByNameAsync(UserManager<ApplicationUser> userManager)
+        {
+            var currentUser = await userManager.GetUserAsync(User);
+            if (!string.IsNullOrWhiteSpace(currentUser?.Name))
+            {
+                return currentUser.Name.Trim();
+            }
+
+            return User.Identity?.Name ?? "System";
         }
 
         [HttpPost]
