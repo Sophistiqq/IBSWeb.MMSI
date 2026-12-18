@@ -121,7 +121,13 @@
                     </section>
 
                     <section class="auth-section">
-                        <h3 class="auth-section-title">2. Financial &amp; Report Variance Impact</h3>
+                        <h3 class="auth-section-title">
+                            <span>2. Financial &amp; Report Variance Impact</span>
+                            @if (Model.TotalNetRevenue > 0m)
+                            {
+                                <span class="auth-section-badge">Variance: -₱@Model.TotalNetRevenue.ToString("N2")</span>
+                            }
+                        </h3>
                         <div class="auth-table-scroll">
                             <table class="auth-grid-table">
                                 <thead>
@@ -135,11 +141,30 @@
                                 <tbody>
                                     @foreach (var row in Model.VarianceRows)
                                     {
-                                        <tr class="@(row.IsTotal ? "auth-row-total" : "")">
-                                            <td>@row.Label</td>
-                                            <td class="num">@row.CurrentValue</td>
+                                        var hasVariance = row.Variance.StartsWith('-');
+                                        <tr class="@(row.IsTotal ? "auth-row-total-amber" : hasVariance ? "auth-row-highlight" : "")">
+                                            <td><strong>@row.Label</strong></td>
+                                            <td class="num auth-prev-val">
+                                                @if (row.IsTotal && hasVariance)
+                                                {
+                                                    <del>@row.CurrentValue</del>
+                                                }
+                                                else
+                                                {
+                                                    @row.CurrentValue
+                                                }
+                                            </td>
                                             <td class="num">@row.AfterVoidValue</td>
-                                            <td class="num @(row.Variance.StartsWith('-') ? "auth-variance-neg" : "")">@row.Variance</td>
+                                            <td class="num">
+                                                @if (hasVariance)
+                                                {
+                                                    <span class="auth-delta-pill @(row.IsTotal ? "auth-delta-pill--critical" : "")">@row.Variance</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="auth-prev-val">@row.Variance</span>
+                                                }
+                                            </td>
                                         </tr>
                                     }
                                 </tbody>
@@ -175,11 +200,12 @@
                                 <tbody>
                                     @foreach (var row in Model.CascadeRows)
                                     {
-                                        <tr class="@(row.IsBlocker ? "auth-row-blocker" : "")">
+                                        var isAmberImpact = !row.IsBlocker && (row.Status == MsapConstants.BillingStatus.ForPosting || row.Status == "Draft");
+                                        <tr class="@(row.IsBlocker ? "auth-row-blocker" : isAmberImpact ? "auth-row-highlight" : "")">
                                             <td><strong>@row.Area</strong></td>
                                             <td>@row.Reference</td>
                                             <td>
-                                                <span class="auth-cascade-tag @(row.IsBlocker ? "auth-cascade-tag--blocker" : "auth-cascade-tag--ok")">@row.Status</span>
+                                                <span class="auth-cascade-tag @(row.IsBlocker ? "auth-cascade-tag--blocker" : isAmberImpact ? "auth-delta-pill" : "auth-cascade-tag--ok")">@row.Status</span>
                                             </td>
                                             <td>@row.ImpactSummary</td>
                                         </tr>

@@ -4,13 +4,23 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
-## [v0.1.5] - 2026-12-07
+## [v0.1.6] - 2026-12-18
 
 ### Added
 - **Printable Billing Adjustment Authorization Form:** Added a US Letter printable authorization form (Prepared By / Approved By) accessible from **Adjust billing** (pre-filled with live Before vs. Proposed rate, basis, discount, and net billing variance) and from finalized-period **Reopen for revision** on Billing Review so staff can print, sign, and upload the required authorization document directly.
 - **Deferred Billing Authorization Upload & Final Approval Gate:** Billing adjustments can now be saved without uploading the signed authorization document right away so changes are never lost while waiting for a signatory; staff can reprint the saved authorization form and upload the signed copy directly from **Billing Review** (with a **Needs Auth File** badge and filter on the Billing list), while **Approve final bill** stays locked until the signed document is attached.
 - **Printable Other Tug Charge Reopen Authorization Form:** Added a US Letter printable reopen authorization form (Prepared By / Approved By) beside **Reopen to revise** on all confirmed Other Tug Charges, showing allocated tickets, IBS Net Expense / Input VAT / AP liability to reverse, and audit tracking remarks.
 - **Printable Finalized Dispatch Ticket Void Authorization Form:** Added a US Letter printable void authorization and variance impact sheet on finalized/adjusted Dispatch Tickets (accessible from **COS Details** and **Dispatch Ticket Preview**, even while still billed or collected) that highlights exact revenue, SBMA, and AP report variances, affected monthly reports, downstream Billing/Collection/AP/COS cascade impacts, and the mandatory unwind sequence before voiding.
+
+### Changed
+- **Authorization Review Bar & Printable Highlights:** Streamlined the pending-authorization bar on **Billing Review** into a compact single-row control (combining file selection into one button that swaps out **Print form** once a file is chosen) with a disabled **Approve final bill** button while awaiting upload, and highlighted notable changes, variances, and AP reversals with MSAP's amber palette across all three US Letter printable authorization forms.
+
+### Removed
+- **Fuel Factors & Weekly Fuel Price Update Workflow:** Removed `FuelFactorLiters` / fuel factor columns and the weekly fuel price adjustment workflow from Rate Updates, Rate Editor, Tariff/BAF imports, and the MSAP dashboard.
+
+---
+
+## [v0.1.5] - 2026-12-07
 
 ### Changed
 - **Vessel Schedule Review Cleanup:** Removed deprecated schedule-level manual rate counters, review cards, and the unused **Adopt table rate** action from Schedule Details since rates are managed exclusively in the Rate Editor.

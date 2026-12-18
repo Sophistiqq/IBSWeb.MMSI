@@ -100,7 +100,7 @@
                                     </tr>
                                     <tr>
                                         <td class="auth-ref-label">Revision:</td>
-                                        <td class="auth-ref-val">Rev @Model.CurrentRevision → Rev @Model.ProposedRevision</td>
+                                        <td class="auth-ref-val auth-inline-amber">Rev @Model.CurrentRevision → Rev @Model.ProposedRevision</td>
                                         <td class="auth-ref-gap"></td>
                                         <td class="auth-ref-label">Confirmed By:</td>
                                         <td class="auth-ref-val">@(string.IsNullOrWhiteSpace(Model.ChargeConfirmedByName) ? "—" : Model.ChargeConfirmedByName)@(Model.ChargeConfirmedAt.HasValue ? $" ({Model.ChargeConfirmedAt.Value:dd MMM yyyy HH:mm})" : "")</td>
@@ -118,7 +118,13 @@
                     </section>
 
                     <section class="auth-section">
-                        <h3 class="auth-section-title">2. Allocated Tickets &amp; IBS AP Liability Impact</h3>
+                        <h3 class="auth-section-title">
+                            <span>2. Allocated Tickets &amp; IBS AP Liability Impact</span>
+                            @if (Model.RecognizedGross > 0m)
+                            {
+                                <span class="auth-section-badge">AP Reversal: -₱@Model.RecognizedGross.ToString("N2")</span>
+                            }
+                        </h3>
                         <div class="auth-table-scroll">
                             <table class="auth-grid-table">
                                 <thead>
@@ -161,13 +167,17 @@
                                 <span class="auth-summary-label">Input VAT (IBS)</span>
                                 <span class="auth-summary-value">₱@Model.RecognizedInputVat.ToString("N2")</span>
                             </div>
-                            <div class="auth-summary-cell auth-summary-cell--net">
+                            <div class="auth-summary-cell @(Model.RecognizedGross > 0m ? "auth-summary-cell--amber" : "auth-summary-cell--net")">
                                 <span class="auth-summary-label">AP Liability to Reverse</span>
                                 <span class="auth-summary-value">₱@Model.RecognizedGross.ToString("N2")</span>
+                                @if (Model.RecognizedGross > 0m)
+                                {
+                                    <span class="auth-summary-delta">Reversed in IBS until re-confirmed</span>
+                                }
                             </div>
                         </div>
 
-                        <div class="@(Model.IsFinalizedPeriod ? "auth-warning-box" : "auth-info-box")">
+                        <div class="@(Model.IsFinalizedPeriod || Model.RecognizedGross > 0m ? "auth-warning-box" : "auth-info-box")">
                             <strong>IBS Accounting Impact:</strong> Reopening unlocks ticket allocations for revision and reverses the recognized IBS Accounts Payable liability (₱@Model.RecognizedGross.ToString("N2")) until re-confirmed.@(Model.IsFinalizedPeriod ? " Because this charge belongs to a finalized period, reopening will be logged in Posted Month Adjustments." : " Only allowed when no active Check Voucher payment is linked in IBS.")
                         </div>
                     </section>

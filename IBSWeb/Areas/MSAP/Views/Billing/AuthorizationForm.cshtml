@@ -107,7 +107,7 @@
                                     </tr>
                                     <tr>
                                         <td class="auth-ref-label">Revision:</td>
-                                        <td class="auth-ref-val">@(Model.CurrentRevision == Model.ProposedRevision ? $"Rev {Model.CurrentRevision}" : $"Rev {Model.CurrentRevision} → Rev {Model.ProposedRevision}")</td>
+                                        <td class="auth-ref-val @(Model.CurrentRevision != Model.ProposedRevision ? "auth-inline-amber" : "")">@(Model.CurrentRevision == Model.ProposedRevision ? $"Rev {Model.CurrentRevision}" : $"Rev {Model.CurrentRevision} → Rev {Model.ProposedRevision}")</td>
                                         <td class="auth-ref-gap"></td>
                                         <td class="auth-ref-label">Request Type:</td>
                                         <td class="auth-ref-val">@(Model.IsReopenMode ? "Reopen Approved Billing" : "Rate, Basis & Discount Adjustment")</td>
@@ -129,7 +129,10 @@
                     @if (Model.HasProposedChanges)
                     {
                         <section class="auth-section">
-                            <h3 class="auth-section-title">2. Summary of Proposed Changes</h3>
+                            <h3 class="auth-section-title">
+                                <span>2. Summary of Proposed Changes</span>
+                                <span class="auth-section-badge">@Model.Changes.Count notable change@(Model.Changes.Count == 1 ? "" : "s")</span>
+                            </h3>
                             <div class="auth-table-scroll">
                                 <table class="auth-grid-table">
                                     <thead>
@@ -143,11 +146,29 @@
                                     <tbody>
                                         @foreach (var change in Model.Changes)
                                         {
-                                            <tr class="@(change.IsTotal ? "auth-row-total" : "")">
-                                                <td>@change.Label</td>
-                                                <td class="num">@change.Before</td>
-                                                <td class="num">@change.After</td>
-                                                <td class="num">@(string.IsNullOrWhiteSpace(change.Delta) ? "—" : change.Delta)</td>
+                                            <tr class="@(change.IsTotal ? "auth-row-total-amber" : "auth-row-highlight")">
+                                                <td><strong>@change.Label</strong></td>
+                                                <td class="num auth-prev-val">
+                                                    @if (change.IsTotal && !string.IsNullOrWhiteSpace(change.Before))
+                                                    {
+                                                        <del>@change.Before</del>
+                                                    }
+                                                    else
+                                                    {
+                                                        @change.Before
+                                                    }
+                                                </td>
+                                                <td class="num"><strong>@change.After</strong></td>
+                                                <td class="num">
+                                                    @if (!string.IsNullOrWhiteSpace(change.Delta))
+                                                    {
+                                                        <span class="auth-delta-pill">@change.Delta</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="auth-prev-val">—</span>
+                                                    }
+                                                </td>
                                             </tr>
                                         }
                                     </tbody>
@@ -175,6 +196,7 @@
                                     {
                                         var basicChanged = ticket.CurrentBasicRate != ticket.ProposedBasicRate || !string.Equals(ticket.CurrentBasicBasis, ticket.ProposedBasicBasis, StringComparison.Ordinal);
                                         var bafChanged = ticket.CurrentBafRate != ticket.ProposedBafRate || !string.Equals(ticket.CurrentBafBasis, ticket.ProposedBafBasis, StringComparison.Ordinal);
+                                        var netChanged = ticket.CurrentNet != ticket.ProposedNet;
                                         <tr class="@(ticket.IsChanged ? "auth-row-highlight" : "")">
                                             <td>
                                                 <strong>@ticket.DispatchNumber</strong>
@@ -188,17 +210,31 @@
                                                 <span class="auth-sub-text">@ticket.ServiceName</span>
                                             </td>
                                             <td class="num">@ticket.TotalHours.ToString("N2")</td>
-                                            <td class="num">
-                                                ₱@ticket.ProposedBasicRate.ToString("N2")
+                                            <td class="num @(basicChanged ? "auth-cell-changed" : "")">
+                                                @if (basicChanged)
+                                                {
+                                                    <strong>₱@ticket.ProposedBasicRate.ToString("N2")</strong>
+                                                }
+                                                else
+                                                {
+                                                    @:₱@ticket.ProposedBasicRate.ToString("N2")
+                                                }
                                                 <span class="auth-sub-text">@ticket.ProposedBasicBasis@(basicChanged ? $" (was ₱{ticket.CurrentBasicRate:N2} · {ticket.CurrentBasicBasis})" : "")</span>
                                             </td>
-                                            <td class="num">
-                                                ₱@ticket.ProposedBafRate.ToString("N2")
+                                            <td class="num @(bafChanged ? "auth-cell-changed" : "")">
+                                                @if (bafChanged)
+                                                {
+                                                    <strong>₱@ticket.ProposedBafRate.ToString("N2")</strong>
+                                                }
+                                                else
+                                                {
+                                                    @:₱@ticket.ProposedBafRate.ToString("N2")
+                                                }
                                                 <span class="auth-sub-text">@ticket.ProposedBafBasis@(bafChanged ? $" (was ₱{ticket.CurrentBafRate:N2} · {ticket.CurrentBafBasis})" : "")</span>
                                             </td>
-                                            <td class="num">
+                                            <td class="num @(netChanged ? "auth-cell-changed" : "")">
                                                 <strong>₱@ticket.ProposedNet.ToString("N2")</strong>
-                                                @if (ticket.CurrentNet != ticket.ProposedNet)
+                                                @if (netChanged)
                                                 {
                                                     <span class="auth-sub-text">was ₱@ticket.CurrentNet.ToString("N2")</span>
                                                 }
@@ -226,7 +262,7 @@
                                 : string.Empty;
                         }
                         <div class="auth-summary-strip @(Model.SubconMarginWarnings.Count > 0 ? "auth-summary-strip--spaced" : "")">
-                            <div class="auth-summary-cell">
+                            <div class="auth-summary-cell @(Model.HasProposedChanges && basicDiff != 0m ? "auth-summary-cell--changed" : "")">
                                 <span class="auth-summary-label">Basic Gross</span>
                                 <span class="auth-summary-value">₱@Model.ProposedBasicGross.ToString("N2")</span>
                                 @if (Model.HasProposedChanges && basicDiff != 0m)
@@ -234,7 +270,7 @@
                                     <span class="auth-summary-delta">was ₱@Model.CurrentBasicGross.ToString("N2") (@(basicDiff > 0m ? "+" : "")₱@basicDiff.ToString("N2"))</span>
                                 }
                             </div>
-                            <div class="auth-summary-cell">
+                            <div class="auth-summary-cell @(Model.HasProposedChanges && bafDiff != 0m ? "auth-summary-cell--changed" : "")">
                                 <span class="auth-summary-label">BAF Gross</span>
                                 <span class="auth-summary-value">₱@Model.ProposedBafGross.ToString("N2")</span>
                                 @if (Model.HasProposedChanges && bafDiff != 0m)
@@ -242,7 +278,7 @@
                                     <span class="auth-summary-delta">was ₱@Model.CurrentBafGross.ToString("N2") (@(bafDiff > 0m ? "+" : "")₱@bafDiff.ToString("N2"))</span>
                                 }
                             </div>
-                            <div class="auth-summary-cell">
+                            <div class="auth-summary-cell @(Model.HasProposedChanges && discountDiff != 0m ? "auth-summary-cell--changed" : "")">
                                 <span class="auth-summary-label">Less: Discount</span>
                                 <span class="auth-summary-value">(₱@Model.ProposedDiscount.ToString("N2"))</span>
                                 @if (Model.HasProposedChanges && discountDiff != 0m)
@@ -250,7 +286,7 @@
                                     <span class="auth-summary-delta">was ₱@Model.CurrentDiscount.ToString("N2") (@(discountDiff > 0m ? "+" : "")₱@discountDiff.ToString("N2"))</span>
                                 }
                             </div>
-                            <div class="auth-summary-cell auth-summary-cell--net">
+                            <div class="auth-summary-cell @(Model.HasProposedChanges && netDiff != 0m ? "auth-summary-cell--amber" : "auth-summary-cell--net")">
                                 <span class="auth-summary-label">@(Model.HasProposedChanges ? "Proposed Net Billing" : "Net Billing Amount")</span>
                                 <span class="auth-summary-value">₱@Model.ProposedNetTotal.ToString("N2")</span>
                                 @if (Model.HasProposedChanges && netDiff != 0m)
