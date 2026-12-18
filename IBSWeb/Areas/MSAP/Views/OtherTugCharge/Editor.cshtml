@@ -83,14 +83,19 @@
                         </div>
                         @if (canReopen)
                         {
-                            <button type="button" class="modern-btn-secondary" id="btnReopenCharge"
-                                data-action="@Url.Action("Reopen", "OtherTugCharge")"
-                                data-id="@Model.Id"
-                                data-cos-id="@Model.CustomerOrderSlipId"
-                                data-reference="@Model.Charge?.ProviderReference"
-                                data-finalized="@(Model.Charge?.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted ? "true" : "false")">
-                                <span class="material-symbols-outlined" aria-hidden="true">history</span> Reopen to revise
-                            </button>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <a asp-action="AuthorizationForm" asp-route-id="@Model.Id" asp-route-customerOrderSlipId="@Model.CustomerOrderSlipId" target="_blank" class="modern-btn-secondary">
+                                    <span class="material-symbols-outlined" aria-hidden="true">print</span> Print authorization form
+                                </a>
+                                <button type="button" class="modern-btn-secondary" id="btnReopenCharge"
+                                    data-action="@Url.Action("Reopen", "OtherTugCharge")"
+                                    data-id="@Model.Id"
+                                    data-cos-id="@Model.CustomerOrderSlipId"
+                                    data-reference="@Model.Charge?.ProviderReference"
+                                    data-finalized="@(Model.Charge?.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted ? "true" : "false")">
+                                    <span class="material-symbols-outlined" aria-hidden="true">history</span> Reopen to revise
+                                </button>
+                            </div>
                         }
                     </div>
                 </section>

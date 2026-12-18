@@ -58,10 +58,15 @@ namespace IBS.Models.MSAP
         [MaxLength(500)]
         public string? RejectionReason { get; set; }
 
+        public const string PendingAuthorizationAttachment = "__PENDING_AUTHORIZATION__";
+
         [BindNever, JsonIgnore]
         [Column(TypeName = "varchar(500)")]
         [MaxLength(500)]
         public string? AdjustmentAttachmentUrl { get; set; }
+
+        [NotMapped]
+        public bool IsPendingAuthorizationUpload => string.Equals(AdjustmentAttachmentUrl, PendingAuthorizationAttachment, StringComparison.Ordinal);
 
         public bool DiscountOnTariff { get; set; } = true;
 

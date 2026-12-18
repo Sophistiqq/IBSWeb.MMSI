@@ -373,7 +373,15 @@ namespace IBS.DataAccess.MSAP.Repository.Msap
                     {
                         if (column.Data == "status")
                         {
-                            query = query.Where(b => b.Status.ToLower() == searchValue.ToLower());
+                            if (string.Equals(searchValue, "PendingAuthorization", StringComparison.OrdinalIgnoreCase))
+                            {
+                                query = query.Where(b => b.AdjustmentAttachmentUrl == Billing.PendingAuthorizationAttachment
+                                    && (b.Status == MsapConstants.BillingStatus.ForPosting || b.Status == MsapConstants.BillingStatus.Reviewed));
+                            }
+                            else
+                            {
+                                query = query.Where(b => b.Status.ToLower() == searchValue.ToLower());
+                            }
                         }
                         else if (column.Data == "date" || column.Data == "Date")
                         {

@@ -19,6 +19,12 @@
                 </div>
             </div>
             <div class="flex gap-2 ui-actions">
+                @if (Model.Status != MsapConstants.DispatchTicketStatus.Deleted && Model.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted)
+                {
+                    <a class="modern-btn-secondary" asp-controller="DispatchTicket" asp-action="VoidAuthorizationForm" asp-route-id="@Model.DispatchTicketId" target="_blank">
+                        <span class="material-symbols-outlined" aria-hidden="true">print</span> Print void auth form
+                    </a>
+                }
                 @if (Model.CustomerOrderSlipId.HasValue)
                 {
                     <a class="modern-btn-primary" asp-controller="CustomerOrderSlip" asp-action="Details" asp-route-id="@Model.CustomerOrderSlipId.Value" asp-route-dispatchTicketId="@Model.DispatchTicketId" asp-fragment="actualTicketEntry">

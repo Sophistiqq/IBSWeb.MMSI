@@ -352,7 +352,7 @@
                 <div class="modern-card-header-action flex justify-between items-center w-full flex-wrap gap-2 ui-card-header">
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-primary" aria-hidden="true">verified_user</span>
-                        <h2 id="adjustAuthHeading" class="modern-headline-md ui-section-title">Authorization &amp; justification (required)</h2>
+                        <h2 id="adjustAuthHeading" class="modern-headline-md ui-section-title">Authorization &amp; justification</h2>
                     </div>
                     <button type="button" class="modern-btn-secondary" id="btnPrintAuthForm" data-action="@Url.Action("AuthorizationForm")">
                         <span class="material-symbols-outlined" aria-hidden="true">print</span> Print authorization form
@@ -364,9 +364,9 @@
                         <textarea asp-for="Reason" class="modern-input ui-input" id="adjustReason" rows="3" minlength="5" maxlength="500" placeholder="Explain what changed and who authorized it (5–500 characters)" required></textarea>
                     </div>
                     <div class="ui-field">
-                        <label asp-for="AuthorizationFile" class="modern-label ui-label">Signed authorization document (.pdf, .png, .jpg, .jpeg, max 10 MB) *</label>
-                        <input asp-for="AuthorizationFile" type="file" accept=".pdf,.png,.jpg,.jpeg" class="modern-input ui-input" id="adjustAuthFile" required />
-                        <span class="ui-caption ui-muted" id="adjustFileHelp">No file selected. Need a form to sign? Click &ldquo;Print authorization form&rdquo; above to preview a pre-filled US Letter copy.</span>
+                        <label asp-for="AuthorizationFile" class="modern-label ui-label">Signed authorization document (.pdf, .png, .jpg, .jpeg, max 10 MB — optional on save, required before final approval)</label>
+                        <input asp-for="AuthorizationFile" type="file" accept=".pdf,.png,.jpg,.jpeg" class="modern-input ui-input" id="adjustAuthFile" />
+                        <span class="ui-caption ui-muted" id="adjustFileHelp">Optional now — you can save your adjustment, print the form, and upload the signed copy later on Review before final approval.</span>
                     </div>
                 </div>
             </section>
@@ -725,7 +725,7 @@
             fileInput.addEventListener('change', function () {
                 const file = fileInput.files && fileInput.files[0];
                 if (!file) {
-                    fileHelp.textContent = 'No file selected. Need a form to sign? Click "Print authorization form" above to preview a pre-filled US Letter copy.';
+                    fileHelp.textContent = 'Optional now — you can save your adjustment, print the form, and upload the signed copy later on Review before final approval.';
                     return;
                 }
                 const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
@@ -774,23 +774,21 @@
                 }
 
                 const file = fileInput.files && fileInput.files[0];
-                if (!file) {
-                    ModernAlert.warning('Please attach the signed authorization document (.pdf, .png, .jpg, or .jpeg).', 'Authorization document required');
-                    fileInput.focus();
-                    return;
-                }
-
-                const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-                if (!['.pdf', '.png', '.jpg', '.jpeg'].includes(ext) || file.size > 10 * 1024 * 1024) {
-                    ModernAlert.warning('Authorization document must be a PDF, PNG, or JPEG file of up to 10 MB.', 'Invalid file');
-                    fileInput.focus();
-                    return;
+                if (file) {
+                    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+                    if (!['.pdf', '.png', '.jpg', '.jpeg'].includes(ext) || file.size > 10 * 1024 * 1024) {
+                        ModernAlert.warning('Authorization document must be a PDF, PNG, or JPEG file of up to 10 MB.', 'Invalid file');
+                        fileInput.focus();
+                        return;
+                    }
                 }
 
                 const result = await ModernAlert.confirm({
-                    title: 'Save adjustment & resubmit?',
-                    text: 'This will recalculate billing totals, log the override with your authorization document, and resubmit for review.',
-                    confirmText: 'Save & resubmit',
+                    title: file ? 'Save adjustment & resubmit?' : 'Save adjustment without signed file?',
+                    text: file
+                        ? 'This will recalculate billing totals, log the override with your authorization document, and resubmit for review.'
+                        : 'This will save your adjusted billing totals so you will not lose your changes. You can print the authorization form and upload the signed copy on Review — final approval stays locked until it is uploaded.',
+                    confirmText: file ? 'Save & resubmit' : 'Save without file',
                     cancelText: 'Keep editing',
                     icon: 'question'
                 });

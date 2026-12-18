@@ -1118,17 +1118,17 @@ namespace IBS.Services.MSAP
                 {
                     return ServiceResult.Failure("Please provide a justification reason between 5 and 500 characters.", ServiceResultStatus.ValidationError);
                 }
-                if (model.AuthorizationFile is not { Length: > 0 })
+                var hasAuthorizationFile = model.AuthorizationFile is { Length: > 0 };
+                if (hasAuthorizationFile)
                 {
-                    return ServiceResult.Failure("An approved authorization document (PDF, PNG, or JPEG) is required to adjust billing rates, basis, or discounts.", ServiceResultStatus.ValidationError);
-                }
-                if (!await OtherTugChargeService.IsSupportedDocumentAsync(model.AuthorizationFile, cancellationToken))
-                {
-                    return ServiceResult.Failure("Upload a valid PDF, PNG, or JPEG authorization document of up to 10 MB.", ServiceResultStatus.ValidationError);
-                }
-                if (cloudStorageService == null)
-                {
-                    return ServiceResult.Failure("Storage service is not configured for authorization documents.");
+                    if (!await OtherTugChargeService.IsSupportedDocumentAsync(model.AuthorizationFile!, cancellationToken))
+                    {
+                        return ServiceResult.Failure("Upload a valid PDF, PNG, or JPEG authorization document of up to 10 MB.", ServiceResultStatus.ValidationError);
+                    }
+                    if (cloudStorageService == null)
+                    {
+                        return ServiceResult.Failure("Storage service is not configured for authorization documents.");
+                    }
                 }
 
                 var billing = await unitOfWork.Billing.GetAsync(b => b.MsapBillingId == model.MsapBillingId, cancellationToken);
@@ -1187,9 +1187,13 @@ namespace IBS.Services.MSAP
                     return ServiceResult.Failure(agentValidationError, ServiceResultStatus.ValidationError);
                 }
 
-                string extension = Path.GetExtension(model.AuthorizationFile.FileName).ToLowerInvariant();
-                string uploadedAttachment = $"adjustment-auth-{Guid.NewGuid():N}{extension}";
-                await cloudStorageService.UploadFileAsync(model.AuthorizationFile, uploadedAttachment);
+                string? uploadedAttachment = null;
+                if (hasAuthorizationFile)
+                {
+                    var extension = Path.GetExtension(model.AuthorizationFile!.FileName).ToLowerInvariant();
+                    uploadedAttachment = $"adjustment-auth-{Guid.NewGuid():N}{extension}";
+                    await cloudStorageService!.UploadFileAsync(model.AuthorizationFile, uploadedAttachment);
+                }
 
                 await unitOfWork.ExecuteInTransactionAsync(async () =>
                 {
@@ -1446,24 +1450,22 @@ namespace IBS.Services.MSAP
                     {
                         bill!.EditedBy = username;
                         bill.EditedDate = editedAt;
-                        bill.AdjustmentAttachmentUrl = uploadedAttachment;
+                        bill.AdjustmentAttachmentUrl = uploadedAttachment ?? Billing.PendingAuthorizationAttachment;
 
-                        if (fieldDiffs.Count > 0)
+                        await unitOfWork.MsapAdjustmentLog.AddAsync(new MsapAdjustmentLog
                         {
-                            await unitOfWork.MsapAdjustmentLog.AddAsync(new MsapAdjustmentLog
-                            {
-                                DocumentType = "Billing",
-                                RecordId = bill.MsapBillingId,
-                                ReferenceNumber = bill.MsapBillingNumber,
-                                Reason = model.Reason.Trim(),
-                                AttachmentUrl = uploadedAttachment,
-                                ChangesJson = System.Text.Json.JsonSerializer.Serialize(fieldDiffs),
-                                EditedBy = username,
-                                EditedDate = editedAt
-                            }, cancellationToken);
-                        }
+                            DocumentType = "Billing",
+                            RecordId = bill.MsapBillingId,
+                            ReferenceNumber = bill.MsapBillingNumber,
+                            Reason = model.Reason.Trim(),
+                            AttachmentUrl = uploadedAttachment,
+                            ChangesJson = System.Text.Json.JsonSerializer.Serialize(fieldDiffs),
+                            EditedBy = username,
+                            EditedDate = editedAt
+                        }, cancellationToken);
 
-                        await unitOfWork.AuditTrail.AddAsync(new AuditTrail(username, $"Adjusted billing #{bill.MsapBillingNumber} (rev {bill.Revision}). Reason: {model.Reason.Trim()}", "Billing", bill.MsapBillingId, bill.MsapBillingNumber)
+                        var authStatusNote = uploadedAttachment == null ? " [Signed authorization file pending upload]" : string.Empty;
+                        await unitOfWork.AuditTrail.AddAsync(new AuditTrail(username, $"Adjusted billing #{bill.MsapBillingNumber} (rev {bill.Revision}). Reason: {model.Reason.Trim()}{authStatusNote}", "Billing", bill.MsapBillingId, bill.MsapBillingNumber)
                         {
                             UserId = userId,
                             ActorName = username
@@ -1473,11 +1475,123 @@ namespace IBS.Services.MSAP
                     await unitOfWork.SaveAsync(cancellationToken);
                 }, cancellationToken);
 
-                return ServiceResult.Success($"Billing #{billing.MsapBillingNumber} adjusted and ready for Reviewer re-review.");
+                return ServiceResult.Success(uploadedAttachment != null
+                    ? $"Billing #{billing.MsapBillingNumber} adjusted and ready for Reviewer re-review."
+                    : $"Billing #{billing.MsapBillingNumber} adjustment saved. Upload the signed authorization document on Review before final approval.");
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Failed to adjust billing {Id}", model.MsapBillingId);
+                return ServiceResult.Failure(ExceptionHelper.GetErrorMessage(ex));
+            }
+        }
+
+        public async Task<ServiceResult> UploadAdjustmentAuthorizationAsync(
+            int id,
+            IFormFile? authorizationFile,
+            string username,
+            string userId,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                if (authorizationFile is not { Length: > 0 })
+                {
+                    return ServiceResult.Failure("Please select a signed authorization document (PDF, PNG, or JPEG).", ServiceResultStatus.ValidationError);
+                }
+                if (!await OtherTugChargeService.IsSupportedDocumentAsync(authorizationFile, cancellationToken))
+                {
+                    return ServiceResult.Failure("Upload a valid PDF, PNG, or JPEG authorization document of up to 10 MB.", ServiceResultStatus.ValidationError);
+                }
+                if (cloudStorageService == null)
+                {
+                    return ServiceResult.Failure("Storage service is not configured for authorization documents.");
+                }
+
+                var billing = await unitOfWork.Billing.GetAsync(b => b.MsapBillingId == id, cancellationToken);
+                if (billing == null)
+                {
+                    return ServiceResult.Failure("Billing not found.", ServiceResultStatus.NotFound);
+                }
+                if (billing.Status is not (MsapConstants.BillingStatus.ForPosting or MsapConstants.BillingStatus.Reviewed))
+                {
+                    return ServiceResult.Failure($"Cannot attach an adjustment authorization document because Billing #{billing.MsapBillingNumber} is already {billing.Status}.", ServiceResultStatus.ValidationError);
+                }
+
+                var extension = Path.GetExtension(authorizationFile.FileName).ToLowerInvariant();
+                var uploadedAttachment = $"adjustment-auth-{Guid.NewGuid():N}{extension}";
+                await cloudStorageService.UploadFileAsync(authorizationFile, uploadedAttachment);
+
+                await unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    var sourceId = billing.BasicBillingId ?? billing.MsapBillingId;
+                    var bafId = billing.BasicBillingId.HasValue ? billing.MsapBillingId : billing.BafBilling?.MsapBillingId;
+                    var lockIds = bafId.HasValue && bafId.Value != sourceId
+                        ? new[] { sourceId, bafId.Value }.OrderBy(v => v).ToArray()
+                        : new[] { sourceId };
+
+                    Billing? primaryBill = null;
+                    Billing? bafBill = null;
+                    foreach (var lockId in lockIds)
+                    {
+                        var locked = await unitOfWork.Billing.GetForUpdateAsync(lockId, cancellationToken)
+                            ?? throw new InvalidOperationException("Billing not found.");
+                        if (lockId == sourceId)
+                        {
+                            primaryBill = locked;
+                        }
+                        else
+                        {
+                            bafBill = locked;
+                        }
+                    }
+
+                    if (primaryBill == null)
+                    {
+                        throw new InvalidOperationException("Primary billing not found.");
+                    }
+                    if (bafBill == null && primaryBill.BafBilling != null)
+                    {
+                        bafBill = await unitOfWork.Billing.GetForUpdateAsync(primaryBill.BafBilling.MsapBillingId, cancellationToken);
+                    }
+
+                    var targetBills = bafBill != null ? new[] { primaryBill, bafBill } : new[] { primaryBill };
+                    foreach (var bill in targetBills)
+                    {
+                        if (bill.Status is not (MsapConstants.BillingStatus.ForPosting or MsapConstants.BillingStatus.Reviewed))
+                        {
+                            throw new InvalidOperationException($"Billing #{bill.MsapBillingNumber} is already {bill.Status}.");
+                        }
+
+                        bill.AdjustmentAttachmentUrl = uploadedAttachment;
+
+                        var pendingLogs = await unitOfWork.MsapAdjustmentLog.GetAllAsync(
+                            a => a.DocumentType == "Billing" && a.RecordId == bill.MsapBillingId && string.IsNullOrEmpty(a.AttachmentUrl),
+                            cancellationToken);
+                        var latestPendingLog = pendingLogs
+                            .OrderByDescending(a => a.EditedDate)
+                            .ThenByDescending(a => a.Id)
+                            .FirstOrDefault();
+                        if (latestPendingLog != null)
+                        {
+                            latestPendingLog.AttachmentUrl = uploadedAttachment;
+                        }
+
+                        await unitOfWork.AuditTrail.AddAsync(new AuditTrail(username, $"Uploaded signed adjustment authorization document for billing #{bill.MsapBillingNumber} (rev {bill.Revision}).", "Billing", bill.MsapBillingId, bill.MsapBillingNumber)
+                        {
+                            UserId = userId,
+                            ActorName = username
+                        }, cancellationToken);
+                    }
+
+                    await unitOfWork.SaveAsync(cancellationToken);
+                }, cancellationToken);
+
+                return ServiceResult.Success($"Signed authorization document uploaded for Billing #{billing.MsapBillingNumber}. Final approval is now unlocked.");
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to upload adjustment authorization for billing {Id}", id);
                 return ServiceResult.Failure(ExceptionHelper.GetErrorMessage(ex));
             }
         }
@@ -1870,6 +1984,94 @@ namespace IBS.Services.MSAP
                     }
                 }
 
+                var savedReason = string.IsNullOrWhiteSpace(proposed?.Reason) ? null : proposed.Reason.Trim();
+                if (!isReopen && proposed == null)
+                {
+                    var adjustmentLogs = await unitOfWork.MsapAdjustmentLog.GetAllAsync(
+                        a => a.DocumentType == "Billing" && a.RecordId == primaryBill.MsapBillingId,
+                        cancellationToken);
+                    var latestLog = adjustmentLogs
+                        .OrderByDescending(a => a.EditedDate)
+                        .ThenByDescending(a => a.Id)
+                        .FirstOrDefault();
+
+                    if (latestLog != null)
+                    {
+                        if (string.IsNullOrWhiteSpace(savedReason) && !string.IsNullOrWhiteSpace(latestLog.Reason))
+                        {
+                            savedReason = latestLog.Reason.Trim();
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(latestLog.ChangesJson))
+                        {
+                            try
+                            {
+                                var savedDiffs = System.Text.Json.JsonSerializer.Deserialize<List<MsapFieldChange>>(latestLog.ChangesJson) ?? [];
+                                var excludedFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                                {
+                                    "PeriodStatus",
+                                    "Status",
+                                    "Revision"
+                                };
+
+                                foreach (var diff in savedDiffs)
+                                {
+                                    if (string.IsNullOrWhiteSpace(diff.Field)
+                                        || excludedFields.Contains(diff.Field)
+                                        || diff.Field.EndsWith("_NetAmount", StringComparison.OrdinalIgnoreCase)
+                                        || diff.Field.StartsWith("AgencyIncentive", StringComparison.OrdinalIgnoreCase)
+                                        || diff.Field.StartsWith("AgentCommission", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        continue;
+                                    }
+
+                                    string? deltaText = null;
+                                    var beforeClean = diff.Before?.Replace("₱", string.Empty, StringComparison.Ordinal).Trim();
+                                    var afterClean = diff.After?.Replace("₱", string.Empty, StringComparison.Ordinal).Trim();
+                                    var isPercent = (beforeClean?.EndsWith('%') ?? false) || (afterClean?.EndsWith('%') ?? false);
+                                    var beforeParse = isPercent ? beforeClean?.TrimEnd('%').Trim() : beforeClean;
+                                    var afterParse = isPercent ? afterClean?.TrimEnd('%').Trim() : afterClean;
+                                    if (decimal.TryParse(beforeParse, System.Globalization.NumberStyles.Number | System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var beforeVal)
+                                        && decimal.TryParse(afterParse, System.Globalization.NumberStyles.Number | System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var afterVal)
+                                        && beforeVal != afterVal)
+                                    {
+                                        deltaText = isPercent
+                                            ? $"{(afterVal - beforeVal > 0m ? "+" : "")}{(afterVal - beforeVal):N2}%"
+                                            : FormatSignedDelta(beforeVal, afterVal);
+                                    }
+
+                                    var isMoneyField = !isPercent && (diff.Field is "DiscountAmount" or "DispatchAmount" or "BAFAmount" or "Amount"
+                                        || diff.Field.EndsWith("_DispatchRate", StringComparison.OrdinalIgnoreCase)
+                                        || diff.Field.EndsWith("_BAFRate", StringComparison.OrdinalIgnoreCase));
+                                    var beforeDisplay = string.IsNullOrWhiteSpace(diff.Before)
+                                        ? "—"
+                                        : isMoneyField && !diff.Before.TrimStart().StartsWith('₱')
+                                            ? $"₱{diff.Before.Trim()}"
+                                            : diff.Before.Trim();
+                                    var afterDisplay = string.IsNullOrWhiteSpace(diff.After)
+                                        ? "—"
+                                        : isMoneyField && !diff.After.TrimStart().StartsWith('₱')
+                                            ? $"₱{diff.After.Trim()}"
+                                            : diff.After.Trim();
+
+                                    changes.Add(new BillingAdjustmentChangeRow
+                                    {
+                                        Label = diff.Label,
+                                        Before = beforeDisplay,
+                                        After = afterDisplay,
+                                        Delta = deltaText,
+                                        IsTotal = string.Equals(diff.Field, "Amount", StringComparison.OrdinalIgnoreCase)
+                                    });
+                                }
+                            }
+                            catch (System.Text.Json.JsonException)
+                            {
+                                // Ignore malformed change JSON.
+                            }
+                        }
+                    }
+                }
+
                 var isFinalized = primaryBill.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted
                     || (bafBill?.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted);
                 var periodLabel = primaryBill.PeriodStatus switch
@@ -1919,8 +2121,8 @@ namespace IBS.Services.MSAP
                         ? cos.COSNumber
                         : null;
 
-                var nextRevision = primaryBill.Revision + 1;
-                var formRef = $"{(isReopen ? "REOPEN" : "ADJ")}-{primaryBill.MsapBillingNumber}-R{nextRevision}";
+                var targetRevision = isReopen ? primaryBill.Revision + 1 : primaryBill.Revision;
+                var formRef = $"{(isReopen ? "REOPEN" : "ADJ")}-{primaryBill.MsapBillingNumber}-R{targetRevision}";
 
                 var formVm = new BillingAdjustmentAuthorizationFormViewModel
                 {
@@ -1942,10 +2144,10 @@ namespace IBS.Services.MSAP
                     TerminalName = primaryBill.Terminal?.TerminalName ?? "—",
                     COSNumber = cosNumber,
                     CurrentRevision = primaryBill.Revision,
-                    ProposedRevision = nextRevision,
+                    ProposedRevision = targetRevision,
                     TriggerLabel = triggerLabel,
                     TriggerRemarks = triggerRemarks,
-                    Reason = string.IsNullOrWhiteSpace(proposed?.Reason) ? null : proposed.Reason.Trim(),
+                    Reason = savedReason,
                     HasProposedChanges = changes.Count > 0,
                     Changes = changes,
                     Tickets = ticketRows,
@@ -1990,6 +2192,11 @@ namespace IBS.Services.MSAP
                     }
                 }
 
+                if (billing.IsPendingAuthorizationUpload)
+                {
+                    return ServiceResult.Failure($"Billing #{billing.MsapBillingNumber} requires a signed adjustment authorization document before final approval.", ServiceResultStatus.ValidationError);
+                }
+
                 string? progressBlocker = await JobProgressCalculator.GetBillingBlockerAsync(unitOfWork, billing, JobProgressCalculator.PostingStage, cancellationToken);
                 if (progressBlocker != null)
                 {
@@ -2029,6 +2236,10 @@ namespace IBS.Services.MSAP
                     if (model.ReviewedRevision != model.Revision || string.IsNullOrEmpty(model.ReviewedByUserId) || !model.ReviewedAt.HasValue)
                     {
                         throw new InvalidOperationException("This billing must be reviewed at the current revision before final approval.");
+                    }
+                    if (model.IsPendingAuthorizationUpload)
+                    {
+                        throw new InvalidOperationException($"Billing #{model.MsapBillingNumber} requires a signed adjustment authorization document before final approval.");
                     }
 
                     // Actual tickets become billed after both numbered components are approved.

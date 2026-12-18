@@ -46,6 +46,7 @@
             <button id="filterAll" class="modern-btn-secondary active">ALL</button>
             <button id="filterForPosting" class="modern-btn-secondary">FOR REVIEW</button>
             <button id="filterReviewed" class="modern-btn-secondary">FOR APPROVAL</button>
+            <button id="filterPendingAuth" class="modern-btn-secondary">NEEDS AUTH FILE</button>
             <button id="filterForCollection" class="modern-btn-secondary">FOR COLLECTION</button>
             <button id="filterCollected" class="modern-btn-secondary">COLLECTED</button>
         </div>
@@ -149,13 +150,18 @@
                     {
                         data: "status",
                         className: "text-center",
-                        render: (data) => {
-                            let statusClass = "ui-status";
-                            if (data === "@MsapConstants.BillingStatus.ForPosting") return ModernTable.render.badge("For review", "ui-status ui-attention");
-                            else if (data === "@MsapConstants.BillingStatus.Reviewed") return ModernTable.render.badge("For approval", "ui-status ui-attention");
-                            else if (data === "@MsapConstants.BillingStatus.ForCollection") statusClass = "ui-status ui-attention";
-                            else if (data === "@MsapConstants.BillingStatus.Collected") statusClass = "ui-status ui-complete";
-                            return ModernTable.render.badge(data, statusClass);
+                        render: (data, type, row) => {
+                            let badgeHtml;
+                            if (data === "@MsapConstants.BillingStatus.ForPosting") badgeHtml = ModernTable.render.badge("For review", "ui-status ui-attention");
+                            else if (data === "@MsapConstants.BillingStatus.Reviewed") badgeHtml = ModernTable.render.badge("For approval", "ui-status ui-attention");
+                            else if (data === "@MsapConstants.BillingStatus.ForCollection") badgeHtml = ModernTable.render.badge(data, "ui-status ui-attention");
+                            else if (data === "@MsapConstants.BillingStatus.Collected") badgeHtml = ModernTable.render.badge(data, "ui-status ui-complete");
+                            else badgeHtml = ModernTable.render.badge(data, "ui-status");
+
+                            if (row && row.isPendingAuthorizationUpload && (data === "@MsapConstants.BillingStatus.ForPosting" || data === "@MsapConstants.BillingStatus.Reviewed")) {
+                                return `<div class="d-flex flex-column align-items-center gap-1">${badgeHtml}${ModernTable.render.badge("Auth file required", "ui-status ui-critical")}</div>`;
+                            }
+                            return badgeHtml;
                         }
                     },
                     {
@@ -202,6 +208,7 @@
                 let status = '';
                 if (id === 'filterForPosting') status = "@MsapConstants.BillingStatus.ForPosting";
                 else if (id === 'filterReviewed') status = "@MsapConstants.BillingStatus.Reviewed";
+                else if (id === 'filterPendingAuth') status = "PendingAuthorization";
                 else if (id === 'filterForCollection') status = "@MsapConstants.BillingStatus.ForCollection";
                 else if (id === 'filterCollected') status = "@MsapConstants.BillingStatus.Collected";
 
@@ -222,6 +229,7 @@
                 if (!status) $('#filterAll').addClass('active');
                 else if (status === "@MsapConstants.BillingStatus.ForPosting") $('#filterForPosting').addClass('active');
                 else if (status === "@MsapConstants.BillingStatus.Reviewed") $('#filterReviewed').addClass('active');
+                else if (status === "PendingAuthorization") $('#filterPendingAuth').addClass('active');
                 else if (status === "@MsapConstants.BillingStatus.ForCollection") $('#filterForCollection').addClass('active');
                 else if (status === "@MsapConstants.BillingStatus.Collected") $('#filterCollected').addClass('active');
             }

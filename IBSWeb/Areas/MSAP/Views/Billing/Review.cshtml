@@ -11,8 +11,11 @@
     bool canPrint = BillingService.CanPrint(Model);
     var isReopenedOrFinalized = Model.UnpostedDate.HasValue || Model.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted;
     var isOpenOrReopened = ViewData["IsPeriodClosed"] is not true || isReopenedOrFinalized;
+    var isPendingAuthUpload = ViewData["IsPendingAuthorizationUpload"] is true;
+    var canUploadAdjustmentAuth = ViewData["CanUploadAdjustmentAuth"] is true
+        && Model.Status is MsapConstants.BillingStatus.ForPosting or MsapConstants.BillingStatus.Reviewed;
     var canReview = ViewData["CanReviewBilling"] is true && Model.Status == MsapConstants.BillingStatus.ForPosting && blocker == null && isOpenOrReopened;
-    var canPost = ViewData["CanApproveFinalBilling"] is true && Model.Status == MsapConstants.BillingStatus.Reviewed && blocker == null && isOpenOrReopened;
+    var canPost = ViewData["CanApproveFinalBilling"] is true && Model.Status == MsapConstants.BillingStatus.Reviewed && blocker == null && isOpenOrReopened && !isPendingAuthUpload;
     var isUnapprovedClosedReviewed = Model.Status == MsapConstants.BillingStatus.Reviewed && !Model.ApprovedAt.HasValue;
     var canReject = (isOpenOrReopened && ((ViewData["CanReviewBilling"] is true && Model.Status == MsapConstants.BillingStatus.ForPosting)
             || (ViewData["CanApproveFinalBilling"] is true && Model.Status == MsapConstants.BillingStatus.Reviewed)))
@@ -67,6 +70,10 @@
                     {
                         <span class="schedule-status-pill ui-status ui-attention" title="Payment terms differ from the customer/principal master file default">Terms overridden</span>
                     }
+                    @if (isPendingAuthUpload && Model.Status is MsapConstants.BillingStatus.ForPosting or MsapConstants.BillingStatus.Reviewed)
+                    {
+                        <span class="schedule-status-pill ui-status ui-critical" title="Signed adjustment authorization document must be uploaded before final approval">Authorization file required</span>
+                    }
                     @if (Model.PeriodStatus == MsapPeriodStatus.Adjusted)
                     {
                         <span class="schedule-status-pill ui-status ui-attention" title="Adjusted after period finalization">Adjusted</span>
@@ -81,6 +88,34 @@
                     <a asp-action="Preview" asp-route-id="@Model.MsapBillingId" asp-route-printCopy="@canPrint" target="_blank" class="modern-btn-primary ui-page-action">Preview statements</a>
                 </div>
             </header>
+            @if (isPendingAuthUpload && Model.Status is MsapConstants.BillingStatus.ForPosting or MsapConstants.BillingStatus.Reviewed)
+            {
+                <section class="ui-panel ui-attention ui-stack" role="region" aria-labelledby="pendingAuthHeading">
+                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                        <div>
+                            <h2 id="pendingAuthHeading" class="ui-section-title mb-1">Signed adjustment authorization required before final approval</h2>
+                            <p class="ui-caption ui-muted mb-0">
+                                This adjusted billing was saved without a signed authorization document. Commercial review and endorsement can proceed, but final approval is locked until the signed copy is uploaded.
+                            </p>
+                        </div>
+                        <a asp-action="AuthorizationForm" asp-route-id="@Model.MsapBillingId" target="_blank" class="modern-btn-secondary">
+                            <span class="material-symbols-outlined" aria-hidden="true">print</span> Print authorization form
+                        </a>
+                    </div>
+                    @if (canUploadAdjustmentAuth)
+                    {
+                        <form asp-action="UploadAdjustmentAuthorization" asp-route-id="@Model.MsapBillingId" method="post" enctype="multipart/form-data" id="uploadAdjustmentAuthForm" class="d-flex align-items-end flex-wrap gap-2">
+                            <div class="ui-field flex-grow-1 mb-0" style="min-width: 240px;">
+                                <label for="reviewAdjustmentAuthFile" class="ui-label">Upload signed authorization document (.pdf, .png, .jpg, .jpeg, max 10 MB)</label>
+                                <input type="file" id="reviewAdjustmentAuthFile" name="authorizationFile" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" class="modern-input ui-input" required />
+                            </div>
+                            <button type="submit" class="modern-btn-primary">
+                                <span class="material-symbols-outlined" aria-hidden="true">upload_file</span> Upload signed file
+                            </button>
+                        </form>
+                    }
+                </section>
+            }
             @if (Model.RejectedAt.HasValue && Model.Status == MsapConstants.BillingStatus.ForPosting)
             {
                 <div class="ui-panel ui-critical" role="alert">
@@ -805,7 +840,7 @@
                             }
                             else
                             {
-                                <span class="@(blocker != null || (ViewData["IsPeriodClosed"] is true && !isReopenedOrFinalized) ? "ui-notice ui-critical" : "ui-caption ui-muted")">@(blocker ?? (ViewData["IsPeriodClosed"] is true && !isReopenedOrFinalized ? "This accounting period is closed." : "Waiting for an authorized final-bill approver."))</span>
+                                <span class="@(blocker != null || isPendingAuthUpload || (ViewData["IsPeriodClosed"] is true && !isReopenedOrFinalized) ? "ui-notice ui-critical" : "ui-caption ui-muted")">@(blocker ?? (isPendingAuthUpload ? "Upload the signed adjustment authorization document above to unlock final approval." : ViewData["IsPeriodClosed"] is true && !isReopenedOrFinalized ? "This accounting period is closed." : "Waiting for an authorized final-bill approver."))</span>
                             }
                         </div>
                     </div>
@@ -944,6 +979,23 @@
             } finally {
                 button.disabled = false;
             }
+        });
+
+        $('#uploadAdjustmentAuthForm').on('submit', function (event) {
+            const fileInput = document.getElementById('reviewAdjustmentAuthFile');
+            const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+            if (!file) {
+                event.preventDefault();
+                ModernAlert.warning('Please choose a signed authorization document (.pdf, .png, .jpg, or .jpeg).', 'File required');
+                return;
+            }
+            const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+            if (!['.pdf', '.png', '.jpg', '.jpeg'].includes(ext) || file.size > 10 * 1024 * 1024) {
+                event.preventDefault();
+                ModernAlert.warning('Authorization document must be a PDF, PNG, or JPEG file of up to 10 MB.', 'Invalid file');
+                return;
+            }
+            ModernAlert.showLoading('Uploading signed authorization document...');
         });
 
         $('#postReviewedBilling').on('submit', async function (event) {

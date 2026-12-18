@@ -1059,6 +1059,404 @@ namespace IBS.Services.MSAP
             return null;
         }
 
+        public async Task<ServiceResult<DispatchTicketVoidAuthorizationFormViewModel>> BuildVoidAuthorizationFormAsync(
+            int id,
+            string preparedBy,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var ticket = await unitOfWork.DispatchTicket.GetDispatchTicketWithDetailsAsync(id, cancellationToken);
+                if (ticket == null)
+                {
+                    return ServiceResult<DispatchTicketVoidAuthorizationFormViewModel>.Failure("Dispatch ticket not found.", ServiceResultStatus.NotFound);
+                }
+
+                if (ticket.Status == MsapConstants.DispatchTicketStatus.Deleted)
+                {
+                    return ServiceResult<DispatchTicketVoidAuthorizationFormViewModel>.Failure("This dispatch ticket is already voided.", ServiceResultStatus.ValidationError);
+                }
+
+                CustomerOrderSlip? cos = null;
+                VesselSchedule? schedule = null;
+                List<DispatchTicket> cosTickets = [];
+                if (ticket.CustomerOrderSlipId.HasValue)
+                {
+                    cos = await unitOfWork.CustomerOrderSlip.GetAsync(c => c.CustomerOrderSlipId == ticket.CustomerOrderSlipId.Value, cancellationToken);
+                    schedule = await unitOfWork.VesselSchedule.GetAsync(s => s.CustomerOrderSlipId == ticket.CustomerOrderSlipId.Value, cancellationToken);
+                    cosTickets = (await unitOfWork.DispatchTicket.GetAllAsync(t => t.CustomerOrderSlipId == ticket.CustomerOrderSlipId.Value, cancellationToken)).ToList();
+                }
+
+                Billing? primaryBill = null;
+                Billing? bafBill = null;
+                if (ticket.BillingId.HasValue)
+                {
+                    var linkedBill = await unitOfWork.Billing.GetAsync(b => b.MsapBillingId == ticket.BillingId.Value, cancellationToken);
+                    if (linkedBill != null)
+                    {
+                        primaryBill = linkedBill.BasicBillingId.HasValue
+                            ? await unitOfWork.Billing.GetAsync(b => b.MsapBillingId == linkedBill.BasicBillingId.Value, cancellationToken) ?? linkedBill
+                            : linkedBill;
+                        bafBill = linkedBill.BasicBillingId.HasValue
+                            ? linkedBill
+                            : primaryBill.BafBilling != null
+                                ? await unitOfWork.Billing.GetAsync(b => b.MsapBillingId == primaryBill.BafBilling.MsapBillingId, cancellationToken)
+                                : null;
+                    }
+                }
+
+                var linkedBills = new[] { primaryBill, bafBill }.Where(b => b != null).DistinctBy(b => b!.MsapBillingId).ToList();
+                var collectionIds = linkedBills
+                    .Where(b => b!.CollectionId.HasValue)
+                    .Select(b => b!.CollectionId!.Value)
+                    .Distinct()
+                    .ToList();
+                var linkedCollections = collectionIds.Count > 0
+                    ? (await unitOfWork.Collection.GetAllAsync(c => collectionIds.Contains(c.MsapCollectionId) && !c.VoidedDate.HasValue && !c.CanceledDate.HasValue, cancellationToken)).ToList()
+                    : [];
+
+                var isSubcon = ticket.Tugboat is { IsCompanyOwned: false, TugboatOwnerId: not null };
+                var isFinalized = ticket.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted;
+                var periodLabel = ticket.PeriodStatus switch
+                {
+                    MsapPeriodStatus.Final => "Finalized Period",
+                    MsapPeriodStatus.Adjusted => "Adjusted Period",
+                    _ => "Open Period"
+                };
+
+                var effectiveDate = ticket.DateLeft ?? ticket.Date;
+                var accountingPeriodLabel = effectiveDate.ToString("MMM yyyy");
+
+                var serviceWindow = ticket.DateLeft.HasValue && ticket.TimeLeft.HasValue && ticket.DateArrived.HasValue && ticket.TimeArrived.HasValue
+                    ? $"{ticket.DateLeft.Value:dd MMM yyyy} {ticket.TimeLeft.Value:HH:mm} – {ticket.DateArrived.Value:dd MMM yyyy} {ticket.TimeArrived.Value:HH:mm}"
+                    : ticket.DateLeft.HasValue
+                        ? ticket.DateLeft.Value.ToString("dd MMM yyyy")
+                        : ticket.Date.ToString("dd MMM yyyy");
+
+                var cosNumber = !string.IsNullOrWhiteSpace(cos?.CustomerOrderSlipNumber)
+                    ? cos.CustomerOrderSlipNumber
+                    : !string.IsNullOrWhiteSpace(ticket.COSNumber)
+                        ? ticket.COSNumber
+                        : null;
+
+                var portName = ticket.Terminal?.Port?.PortName;
+                var terminalName = ticket.Terminal?.TerminalName;
+                var portTerminal = !string.IsNullOrWhiteSpace(portName) && !string.IsNullOrWhiteSpace(terminalName)
+                    ? $"{portName} / {terminalName}"
+                    : portName ?? terminalName ?? "—";
+
+                var serviceName = ticket.Service != null
+                    ? MsapConstants.FormatServiceDisplay(ticket.Service.ServiceNumber, ticket.Service.ServiceName, ticket.Tons)
+                    : "—";
+
+                var basicNet = ticket.DispatchNetRevenue;
+                var bafNet = ticket.BAFNetRevenue;
+                var totalNet = ticket.TotalNetRevenue;
+                var sbmaAmount = ticket.SbmaShareAmount;
+                var apAmount = ticket.OtherTugChargeLine?.Amount ?? ticket.ApOtherTugs;
+
+                static string FormatNegVariance(decimal amount)
+                {
+                    return amount == 0m ? "₱0.00" : $"-₱{amount:N2}";
+                }
+
+                var varianceRows = new List<DispatchTicketVarianceRow>
+                {
+                    new()
+                    {
+                        Label = "Basic Net Revenue",
+                        CurrentValue = $"₱{basicNet:N2}",
+                        AfterVoidValue = "₱0.00",
+                        Variance = FormatNegVariance(basicNet)
+                    },
+                    new()
+                    {
+                        Label = "BAF Net Revenue",
+                        CurrentValue = $"₱{bafNet:N2}",
+                        AfterVoidValue = "₱0.00",
+                        Variance = FormatNegVariance(bafNet)
+                    },
+                    new()
+                    {
+                        Label = "Total Revenue / Billing Impact",
+                        CurrentValue = $"₱{totalNet:N2}",
+                        AfterVoidValue = "₱0.00",
+                        Variance = FormatNegVariance(totalNet),
+                        IsTotal = true
+                    }
+                };
+
+                if (sbmaAmount > 0m)
+                {
+                    varianceRows.Add(new DispatchTicketVarianceRow
+                    {
+                        Label = "SBMA Port Share",
+                        CurrentValue = $"₱{sbmaAmount:N2}",
+                        AfterVoidValue = "₱0.00",
+                        Variance = FormatNegVariance(sbmaAmount)
+                    });
+                }
+
+                if (apAmount > 0m || ticket.OtherTugChargeLine?.Charge != null)
+                {
+                    varianceRows.Add(new DispatchTicketVarianceRow
+                    {
+                        Label = "Other Tug AP / Subcon Cost",
+                        CurrentValue = $"₱{apAmount:N2}",
+                        AfterVoidValue = "₱0.00",
+                        Variance = FormatNegVariance(apAmount)
+                    });
+                }
+
+                var affectedReports = new List<string>();
+                if (isFinalized)
+                {
+                    affectedReports.Add($"Posted Month Adjustments ({accountingPeriodLabel}) — retroactive void entry");
+                }
+                if (totalNet > 0m || primaryBill != null || ticket.Status == MsapConstants.DispatchTicketStatus.Billed)
+                {
+                    affectedReports.Add($"Sales Book & Billing Summary ({FormatNegVariance(totalNet)} revenue variance)");
+                }
+                var totalCollected = linkedBills.Sum(b => b!.AmountPaid);
+                var hasCollection = linkedCollections.Count > 0 || totalCollected > 0m || linkedBills.Any(b => b!.IsPaid);
+                if (hasCollection)
+                {
+                    affectedReports.Add($"Collection & AR Aging Report (₱{totalCollected:N2} collected — receipt reversal required)");
+                }
+                if (sbmaAmount > 0m)
+                {
+                    affectedReports.Add($"SBMA Port Share Report ({FormatNegVariance(sbmaAmount)} share variance)");
+                }
+                if (apAmount > 0m || ticket.OtherTugChargeLine?.Charge?.ConfirmedAt != null)
+                {
+                    affectedReports.Add($"Other Tug AP / Provider Charges Report ({FormatNegVariance(apAmount)} AP variance)");
+                }
+
+                var cascadeRows = new List<DispatchTicketCascadeRow>();
+                var unwindSteps = new List<string>();
+
+                // 1. Collection / AR check
+                if (hasCollection)
+                {
+                    var receiptSummary = linkedCollections.Count > 0
+                        ? string.Join(", ", linkedCollections.Select(c => $"#{c.MsapCollectionNumber} ({c.PaymentStatus})"))
+                        : string.Join(", ", linkedBills.Where(b => !string.IsNullOrWhiteSpace(b!.CollectionNumber)).Select(b => $"#{b!.CollectionNumber}").Distinct());
+                    if (string.IsNullOrWhiteSpace(receiptSummary))
+                    {
+                        receiptSummary = "Recorded Payment";
+                    }
+
+                    cascadeRows.Add(new DispatchTicketCascadeRow
+                    {
+                        Area = "Collection / AR",
+                        Reference = receiptSummary,
+                        Status = "Action Required",
+                        ImpactSummary = $"₱{totalCollected:N2} collected against linked billing. Must void collection receipt(s) before billing can be reopened.",
+                        IsBlocker = true
+                    });
+                    unwindSteps.Add($"Void Collection Receipt {receiptSummary} (releases billing back to For Collection).");
+                }
+                else
+                {
+                    cascadeRows.Add(new DispatchTicketCascadeRow
+                    {
+                        Area = "Collection / AR",
+                        Reference = "—",
+                        Status = "Clear",
+                        ImpactSummary = "No active collection recorded against linked billing.",
+                        IsBlocker = false
+                    });
+                }
+
+                // 2. Billing check
+                if (primaryBill != null)
+                {
+                    var billRef = bafBill != null
+                        ? $"#{primaryBill.MsapBillingNumber} / BAF #{bafBill.MsapBillingNumber}"
+                        : $"#{primaryBill.MsapBillingNumber}";
+                    var combinedBillTotal = linkedBills.Sum(b => b!.Amount);
+                    var projectedBillTotal = Math.Max(0m, combinedBillTotal - totalNet);
+                    var billingBlocksVoid = ticket.Status == MsapConstants.DispatchTicketStatus.Billed
+                        || linkedBills.Any(b => b!.Status != MsapConstants.BillingStatus.ForPosting);
+
+                    if (billingBlocksVoid)
+                    {
+                        cascadeRows.Add(new DispatchTicketCascadeRow
+                        {
+                            Area = "Billing",
+                            Reference = billRef,
+                            Status = primaryBill.Status,
+                            ImpactSummary = $"Must reopen billing before voiding ticket. Total billing will drop from ₱{combinedBillTotal:N2} to ₱{projectedBillTotal:N2} ({FormatNegVariance(totalNet)}).",
+                            IsBlocker = true
+                        });
+                        unwindSteps.Add($"Reopen Billing {billRef} to For Posting (voids current Sales Book entry).");
+                    }
+                    else
+                    {
+                        cascadeRows.Add(new DispatchTicketCascadeRow
+                        {
+                            Area = "Billing",
+                            Reference = billRef,
+                            Status = primaryBill.Status,
+                            ImpactSummary = $"Draft billing will recalculate from ₱{combinedBillTotal:N2} to ₱{projectedBillTotal:N2} ({FormatNegVariance(totalNet)}).",
+                            IsBlocker = false
+                        });
+                    }
+                }
+                else if (ticket.Status == MsapConstants.DispatchTicketStatus.Billed)
+                {
+                    cascadeRows.Add(new DispatchTicketCascadeRow
+                    {
+                        Area = "Billing",
+                        Reference = "Linked Billing",
+                        Status = "Billed",
+                        ImpactSummary = "Ticket is marked Billed. Reopen the linked billing before voiding.",
+                        IsBlocker = true
+                    });
+                    unwindSteps.Add("Reopen the linked billing back to For Posting.");
+                }
+                else
+                {
+                    cascadeRows.Add(new DispatchTicketCascadeRow
+                    {
+                        Area = "Billing",
+                        Reference = "—",
+                        Status = "Unbilled",
+                        ImpactSummary = "No billing is linked yet; voiding removes this ticket from billable queue.",
+                        IsBlocker = false
+                    });
+                }
+
+                // 3. Other Tug Charge (AP) check
+                var otcCharge = ticket.OtherTugChargeLine?.Charge;
+                if (otcCharge != null)
+                {
+                    var isConfirmed = otcCharge.ConfirmedAt.HasValue;
+                    cascadeRows.Add(new DispatchTicketCascadeRow
+                    {
+                        Area = "Other Tug Charge (AP)",
+                        Reference = otcCharge.ProviderReference,
+                        Status = isConfirmed ? "Confirmed" : "Draft",
+                        ImpactSummary = isConfirmed
+                            ? $"Confirmed AP charge (₱{apAmount:N2}) is recognized in IBS. Must reopen provider charge first."
+                            : $"Draft provider charge allocation (₱{apAmount:N2}) will be zeroed/detached.",
+                        IsBlocker = isConfirmed
+                    });
+                    if (isConfirmed)
+                    {
+                        unwindSteps.Add($"Reopen confirmed Other Tug Charge {otcCharge.ProviderReference} (reverses IBS AP liability).");
+                    }
+                }
+                else
+                {
+                    cascadeRows.Add(new DispatchTicketCascadeRow
+                    {
+                        Area = "Other Tug Charge (AP)",
+                        Reference = "—",
+                        Status = "Clear",
+                        ImpactSummary = "No provider charge linked to this ticket.",
+                        IsBlocker = false
+                    });
+                }
+
+                // 4. COS & Vessel Schedule check
+                if (cos != null)
+                {
+                    var remainingActiveTickets = cosTickets
+                        .Where(t => t.DispatchTicketId != ticket.DispatchTicketId && t.Status != MsapConstants.DispatchTicketStatus.Deleted)
+                        .ToList();
+                    var willCancelCos = schedule != null
+                        && remainingActiveTickets.Count == 0
+                        && schedule.ServiceEntries.All(e =>
+                            e.CancelledAt.HasValue
+                            || e.VesselScheduleServiceEntryId == ticket.VesselScheduleServiceEntryId
+                            || cosTickets.Any(t => t.VesselScheduleServiceEntryId == e.VesselScheduleServiceEntryId && t.Status == MsapConstants.DispatchTicketStatus.Deleted));
+
+                    if (willCancelCos)
+                    {
+                        cascadeRows.Add(new DispatchTicketCascadeRow
+                        {
+                            Area = "COS & Schedule",
+                            Reference = cosNumber ?? $"COS #{cos.CustomerOrderSlipId}",
+                            Status = "Auto-Cancel",
+                            ImpactSummary = "LAST ACTIVE TICKET — Voiding will automatically CANCEL this COS and its Vessel Schedule.",
+                            IsBlocker = true
+                        });
+                    }
+                    else
+                    {
+                        cascadeRows.Add(new DispatchTicketCascadeRow
+                        {
+                            Area = "COS & Schedule",
+                            Reference = cosNumber ?? $"COS #{cos.CustomerOrderSlipId}",
+                            Status = cos.Status,
+                            ImpactSummary = $"{remainingActiveTickets.Count} other active ticket(s) remain on this COS; COS stays open.",
+                            IsBlocker = false
+                        });
+                    }
+                }
+                else
+                {
+                    cascadeRows.Add(new DispatchTicketCascadeRow
+                    {
+                        Area = "COS & Schedule",
+                        Reference = "—",
+                        Status = "Standalone",
+                        ImpactSummary = "No parent COS linked to this ticket.",
+                        IsBlocker = false
+                    });
+                }
+
+                if (unwindSteps.Count > 0)
+                {
+                    unwindSteps.Add($"Void Dispatch Ticket #{ticket.DispatchNumber} and upload this signed authorization form.");
+                }
+
+                var vm = new DispatchTicketVoidAuthorizationFormViewModel
+                {
+                    DispatchTicketId = ticket.DispatchTicketId,
+                    DispatchNumber = ticket.DispatchNumber,
+                    CustomerOrderSlipId = ticket.CustomerOrderSlipId,
+                    COSNumber = cosNumber,
+                    FormReference = $"VOID-DT-{ticket.DispatchNumber}",
+                    GeneratedAt = DateTimeHelper.GetCurrentPhilippineTime(),
+                    PreparedBy = string.IsNullOrWhiteSpace(preparedBy) ? "System" : preparedBy.Trim(),
+                    TicketStatus = ticket.Status,
+                    IsFinalizedPeriod = isFinalized,
+                    PeriodStatusLabel = periodLabel,
+                    AccountingPeriodLabel = accountingPeriodLabel,
+                    TicketDate = ticket.Date,
+                    ServiceWindowDisplay = serviceWindow,
+                    RawDurationHours = ticket.RawDurationHours,
+                    TotalHours = ticket.TotalHours,
+                    CustomerName = ticket.Customer?.CustomerName ?? "—",
+                    VesselName = ticket.Vessel?.VesselName ?? "—",
+                    VoyageNumber = ticket.VoyageNumber,
+                    PortTerminal = portTerminal,
+                    TugboatName = ticket.Tugboat?.TugboatName ?? "—",
+                    IsSubcon = isSubcon,
+                    ProviderName = ticket.Tugboat?.TugboatOwner?.TugboatOwnerName,
+                    ServiceName = serviceName,
+                    BasicNetRevenue = basicNet,
+                    BafNetRevenue = bafNet,
+                    TotalNetRevenue = totalNet,
+                    SbmaShareAmount = sbmaAmount,
+                    ApOtherTugs = apAmount,
+                    VarianceRows = varianceRows,
+                    AffectedReports = affectedReports,
+                    CascadeRows = cascadeRows,
+                    RequiredUnwindSteps = unwindSteps
+                };
+
+                return ServiceResult<DispatchTicketVoidAuthorizationFormViewModel>.Success(vm);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to build void authorization form for dispatch ticket {TicketId}", id);
+                return ServiceResult<DispatchTicketVoidAuthorizationFormViewModel>.Failure(ExceptionHelper.GetErrorMessage(ex));
+            }
+        }
+
         public async Task<ServiceResult> RestoreTicketAsync(int id, string username, CancellationToken cancellationToken)
         {
             try

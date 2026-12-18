@@ -1,0 +1,231 @@
+@model OtherTugChargeAuthorizationFormViewModel
+@{
+    ViewData["Title"] = $"Provider Charge Reopen Authorization — {Model.ProviderReference}";
+    ViewData["IsFullWidth"] = true;
+    var vatDisplay = Model.IncludesVat ? "Includes VAT" : "Excludes VAT";
+    if (!string.IsNullOrWhiteSpace(Model.OwnerVatType))
+    {
+        vatDisplay = $"{vatDisplay} · {Model.OwnerVatType}";
+    }
+}
+
+<link rel="stylesheet" href="~/msap/css/workflow-ui.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/msap/css/billing-preview.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/msap/css/authorization-form.css" asp-append-version="true" />
+
+<div class="modern-layout billing-preview">
+    <div class="billing-preview-layout billing-preview-layout--standalone">
+        <main class="modern-container billing-preview-content">
+            <div class="flex-stack no-print">
+                <div class="billing-preview-toolbar">
+                    <div class="billing-preview-toolbar-copy">
+                        <nav aria-label="Breadcrumb">
+                            <ol class="ui-breadcrumb">
+                                <li><a asp-controller="CustomerOrderSlip" asp-action="Details" asp-route-id="@Model.CustomerOrderSlipId">COS details</a></li>
+                                <li><a asp-action="Editor" asp-route-customerOrderSlipId="@Model.CustomerOrderSlipId" asp-route-id="@Model.OtherTugChargeId">Other Tug Charges</a></li>
+                                <li aria-current="page">Reopen Authorization Form</li>
+                            </ol>
+                        </nav>
+                        <h1 class="modern-headline-lg" data-page-header>Provider Charge Reopen Authorization Form</h1>
+                        <p class="ui-caption ui-muted mb-0">
+                            US Letter printable approval sheet. Print or Save as PDF, obtain signature, and attach when reopening @(Model.IsFinalizedPeriod ? "this finalized-period charge" : "or file for audit tracking").
+                        </p>
+                    </div>
+                    <div class="billing-preview-toolbar-actions">
+                        <a asp-action="Editor" asp-route-customerOrderSlipId="@Model.CustomerOrderSlipId" asp-route-id="@Model.OtherTugChargeId" class="modern-btn-secondary">
+                            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Back to charge
+                        </a>
+                        <button type="button" class="modern-btn-primary" id="btnPrintDocument">
+                            <span class="material-symbols-outlined" aria-hidden="true">print</span> Print / Save PDF
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="auth-sheet-wrap">
+                <article class="auth-sheet" aria-label="Provider Charge Reopen Authorization Form">
+                    <div class="auth-header">
+                        <div class="auth-brand">
+                            <img src="~/img/mmsi-logo.png" alt="MMSI Logo" class="auth-brand-logo" />
+                            <div>
+                                <p class="auth-company-name">MALAYAN MARITIME SERVICES INC.</p>
+                                <p class="auth-company-address">
+                                    Office Address: 14th Floor Jollibee Centre, San Miguel Ave., Pasig City<br />
+                                    Phone No.: 633-4302 · 633-9472 · 634-4904<br />
+                                    Business Office: 10 JP Laurel Ave., Sasa, Davao City · Mobile: +639178202692
+                                </p>
+                            </div>
+                        </div>
+                        <div class="auth-meta-right">
+                            <div class="auth-meta-ref">REF: @Model.FormReference</div>
+                            <div>Date Prepared: @Model.GeneratedAt.ToString("dd MMM yyyy HH:mm") PHT</div>
+                            <span class="auth-period-tag @(Model.IsFinalizedPeriod ? "auth-period-tag--final" : "")">@Model.PeriodStatusLabel</span>
+                        </div>
+                    </div>
+
+                    <div class="auth-doc-title">OTHER TUG PROVIDER CHARGE REOPEN AUTHORIZATION FORM</div>
+
+                    <section class="auth-section">
+                        <h3 class="auth-section-title">1. Provider Charge Reference</h3>
+                        <div class="auth-table-scroll">
+                            <table class="auth-ref-table">
+                                <tbody>
+                                    <tr>
+                                        <td class="auth-ref-label">Provider:</td>
+                                        <td class="auth-ref-val"><strong>@Model.ProviderName</strong></td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">Bill / Ref No.:</td>
+                                        <td class="auth-ref-val"><strong>@Model.ProviderReference</strong></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="auth-ref-label">Document Date:</td>
+                                        <td class="auth-ref-val">@Model.DocumentDate.ToString("dd MMM yyyy") (@Model.DocumentDate.ToString("MMM yyyy"))</td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">VAT Setting:</td>
+                                        <td class="auth-ref-val">@vatDisplay</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="auth-ref-label">COS No.:</td>
+                                        <td class="auth-ref-val">@(string.IsNullOrWhiteSpace(Model.CosNumber) ? "—" : Model.CosNumber)</td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">Customer:</td>
+                                        <td class="auth-ref-val">@Model.CustomerName</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="auth-ref-label">Vessel:</td>
+                                        <td class="auth-ref-val">@Model.VesselName</td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">Port / Terminal:</td>
+                                        <td class="auth-ref-val">@Model.PortTerminal</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="auth-ref-label">Revision:</td>
+                                        <td class="auth-ref-val">Rev @Model.CurrentRevision → Rev @Model.ProposedRevision</td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">Confirmed By:</td>
+                                        <td class="auth-ref-val">@(string.IsNullOrWhiteSpace(Model.ChargeConfirmedByName) ? "—" : Model.ChargeConfirmedByName)@(Model.ChargeConfirmedAt.HasValue ? $" ({Model.ChargeConfirmedAt.Value:dd MMM yyyy HH:mm})" : "")</td>
+                                    </tr>
+                                    @if (!string.IsNullOrWhiteSpace(Model.Remarks))
+                                    {
+                                        <tr>
+                                            <td class="auth-ref-label">Charge Remarks:</td>
+                                            <td class="auth-ref-val" colspan="4">@Model.Remarks</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <section class="auth-section">
+                        <h3 class="auth-section-title">2. Allocated Tickets &amp; IBS AP Liability Impact</h3>
+                        <div class="auth-table-scroll">
+                            <table class="auth-grid-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 16%;">Ticket #</th>
+                                        <th style="width: 16%;">COS #</th>
+                                        <th>Tugboat / Service</th>
+                                        <th style="width: 15%;">Service Date</th>
+                                        <th class="num" style="width: 18%;">Provider Charge</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in Model.Lines)
+                                    {
+                                        <tr>
+                                            <td><strong>@line.TicketNumber</strong></td>
+                                            <td>@line.CosNumber</td>
+                                            <td>
+                                                @line.TugboatName
+                                                <span class="auth-sub-text">@line.ServiceName</span>
+                                            </td>
+                                            <td>@(line.ServiceDate?.ToString("dd MMM yyyy") ?? "—")</td>
+                                            <td class="num"><strong>₱@line.Amount.ToString("N2")</strong></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="auth-summary-strip">
+                            <div class="auth-summary-cell">
+                                <span class="auth-summary-label">Allocated Tickets</span>
+                                <span class="auth-summary-value">@Model.Lines.Count ticket@(Model.Lines.Count == 1 ? "" : "s")</span>
+                            </div>
+                            <div class="auth-summary-cell">
+                                <span class="auth-summary-label">Net Expense (IBS)</span>
+                                <span class="auth-summary-value">₱@Model.RecognizedNet.ToString("N2")</span>
+                            </div>
+                            <div class="auth-summary-cell">
+                                <span class="auth-summary-label">Input VAT (IBS)</span>
+                                <span class="auth-summary-value">₱@Model.RecognizedInputVat.ToString("N2")</span>
+                            </div>
+                            <div class="auth-summary-cell auth-summary-cell--net">
+                                <span class="auth-summary-label">AP Liability to Reverse</span>
+                                <span class="auth-summary-value">₱@Model.RecognizedGross.ToString("N2")</span>
+                            </div>
+                        </div>
+
+                        <div class="@(Model.IsFinalizedPeriod ? "auth-warning-box" : "auth-info-box")">
+                            <strong>IBS Accounting Impact:</strong> Reopening unlocks ticket allocations for revision and reverses the recognized IBS Accounts Payable liability (₱@Model.RecognizedGross.ToString("N2")) until re-confirmed.@(Model.IsFinalizedPeriod ? " Because this charge belongs to a finalized period, reopening will be logged in Posted Month Adjustments." : " Only allowed when no active Check Voucher payment is linked in IBS.")
+                        </div>
+                    </section>
+
+                    <section class="auth-section">
+                        <h3 class="auth-section-title">3. Justification &amp; Approver Remarks</h3>
+                        <div class="auth-reason-box">
+                            <div class="auth-blank-line"></div>
+                            <div class="auth-blank-line"></div>
+                        </div>
+                        <div class="auth-approver-remarks">
+                            <strong>Approver Remarks / Conditions:</strong>
+                            <div class="auth-blank-line"></div>
+                            <div class="auth-checkbox-row">
+                                <span><span class="auth-checkbox-box"></span>Approved as requested</span>
+                                <span><span class="auth-checkbox-box"></span>Approved with conditions noted above</span>
+                                <span><span class="auth-checkbox-box"></span>Disapproved</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="auth-section auth-signoff-section">
+                        <h3 class="auth-section-title">4. Authorization &amp; Sign-Off</h3>
+                        <div class="auth-signatures">
+                            <div class="auth-sig-block">
+                                <div class="auth-sig-role">Prepared By</div>
+                                <div class="auth-sig-line">@Model.PreparedBy</div>
+                                <div class="auth-sig-caption">Signature over Printed Name</div>
+                                <div class="auth-sig-date">Date: @Model.GeneratedAt.ToString("dd MMM yyyy")</div>
+                            </div>
+                            <div class="auth-sig-block">
+                                <div class="auth-sig-role">Approved By</div>
+                                <div class="auth-sig-line">&nbsp;</div>
+                                <div class="auth-sig-caption">Signature over Printed Name &amp; Title</div>
+                                <div class="auth-sig-date">Date: _______________________</div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div class="auth-footer-note">
+                        <span>Internal audit control document — @(Model.IsFinalizedPeriod ? "upload signed copy (.pdf, .png, or .jpg) when reopening in MSAP Other Tug Charges." : "retain signed copy for Other Tug Charges AP revision tracking.")</span>
+                        <span>Ref: @Model.FormReference</span>
+                    </div>
+                </article>
+            </div>
+        </main>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            const printBtn = document.getElementById('btnPrintDocument');
+            if (printBtn) {
+                printBtn.addEventListener('click', function () {
+                    window.print();
+                });
+            }
+        })();
+    </script>
+}

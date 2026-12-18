@@ -238,14 +238,18 @@ namespace IBSWeb.Areas.MSAP.Controllers
                 a => a.DocumentType == "Billing" && a.RecordId == id, cancellationToken);
             List<MsapFieldChange> billingChanges = [];
             string? adjustmentReason = null;
-            string? adjustmentAttachmentUrl = model.AdjustmentAttachmentUrl;
+            var isPendingAuthUpload = model.IsPendingAuthorizationUpload;
+            string? adjustmentAttachmentUrl = isPendingAuthUpload ? null : model.AdjustmentAttachmentUrl;
             var latestLog = adjustmentLogs
                 .OrderByDescending(a => a.EditedDate)
                 .ThenByDescending(a => a.Id)
                 .FirstOrDefault();
             if (latestLog != null)
             {
-                adjustmentAttachmentUrl ??= latestLog.AttachmentUrl;
+                if (!isPendingAuthUpload)
+                {
+                    adjustmentAttachmentUrl ??= latestLog.AttachmentUrl;
+                }
                 if (!string.IsNullOrWhiteSpace(latestLog.ChangesJson))
                 {
                     try
@@ -280,7 +284,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
                             .ToList();
                     }
                 }
-                if (billingChanges.Count > 0 || !string.IsNullOrWhiteSpace(latestLog.AttachmentUrl))
+                if (billingChanges.Count > 0 || !string.IsNullOrWhiteSpace(latestLog.AttachmentUrl) || isPendingAuthUpload)
                 {
                     adjustmentReason = latestLog.Reason;
                 }
@@ -288,6 +292,11 @@ namespace IBSWeb.Areas.MSAP.Controllers
             ViewBag.BillingChanges = billingChanges;
             ViewBag.AdjustmentReason = adjustmentReason;
             ViewBag.AdjustmentAttachmentUrl = adjustmentAttachmentUrl;
+            ViewData["IsPendingAuthorizationUpload"] = isPendingAuthUpload;
+            ViewData["CanUploadAdjustmentAuth"] = userId != null
+                && (await accessControl.HasAccessAsync(userId, ProcedureEnum.CreateBilling)
+                    || await accessControl.HasAccessAsync(userId, ProcedureEnum.ReviewBilling)
+                    || await accessControl.HasAccessAsync(userId, ProcedureEnum.ApproveFinalBilling));
             return View(model);
         }
 
@@ -447,8 +456,21 @@ namespace IBSWeb.Areas.MSAP.Controllers
             return RedirectToAction(nameof(Review), new { id = model.MsapBillingId });
         }
 
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequestSizeLimit(11 * 1024 * 1024)]
+        [RequireAnyAccess(ProcedureEnum.CreateBilling, ProcedureEnum.ReviewBilling, ProcedureEnum.ApproveFinalBilling)]
+        public async Task<IActionResult> UploadAdjustmentAuthorization(int id, IFormFile? authorizationFile, CancellationToken cancellationToken)
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+            var username = User.Identity?.Name ?? "System";
+            var result = await billingService.UploadAdjustmentAuthorizationAsync(id, authorizationFile, username, userId, cancellationToken);
+            TempData[result.IsSuccess ? "success" : "error"] = result.Message;
+            return RedirectToAction(nameof(Review), new { id });
+        }
+
         [HttpGet]
-        [RequireAnyAccess(ProcedureEnum.CreateBilling, ProcedureEnum.ReverseBilling)]
+        [RequireAnyAccess(ProcedureEnum.CreateBilling, ProcedureEnum.ReviewBilling, ProcedureEnum.ApproveFinalBilling, ProcedureEnum.ReverseBilling)]
         public async Task<IActionResult> AuthorizationForm(
             int id,
             [FromServices] UserManager<ApplicationUser> userManager,
@@ -525,6 +547,11 @@ namespace IBSWeb.Areas.MSAP.Controllers
             if (billing == null)
             {
                 return NotFound();
+            }
+
+            if (billing.IsPendingAuthorizationUpload)
+            {
+                return NotFound("No authorization document is attached to this billing.");
             }
 
             var objectName = billing.AdjustmentAttachmentUrl;

@@ -1,10 +1,13 @@
 using System.Security.Claims;
 using IBS.DataAccess.MSAP.Repository.IRepository;
+using IBS.Models;
 using IBS.Models.MSAP.Enums;
 using IBS.Models.MSAP.ViewModels;
 using IBS.Services.MSAP;
 using IBS.Services.MSAP.AccessControl;
 using IBS.Services.MSAP.Attributes;
+using IBS.Utility.MSAP.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 
 namespace IBSWeb.Areas.MSAP.Controllers
@@ -80,6 +83,28 @@ namespace IBSWeb.Areas.MSAP.Controllers
                 _logger.LogError(ex, "Could not confirm provider charge {ChargeId}", id);
                 return Json(new { success = false, message = "Unable to confirm the charge. Reload and review the current details." });
             }
+        }
+
+        [HttpGet]
+        [RequireAccess(ProcedureEnum.ConfirmOtherTugCharges)]
+        public async Task<IActionResult> AuthorizationForm(
+            int id,
+            int customerOrderSlipId,
+            [FromServices] UserManager<ApplicationUser> userManager,
+            CancellationToken ct)
+        {
+            var currentUser = await userManager.GetUserAsync(User);
+            var preparedBy = !string.IsNullOrWhiteSpace(currentUser?.Name)
+                ? currentUser.Name.Trim()
+                : User.Identity?.Name ?? "System";
+
+            var result = await _charges.BuildReopenAuthorizationFormAsync(id, customerOrderSlipId, preparedBy, ct);
+            if (!result.IsSuccess || result.Data == null)
+            {
+                return result.Status == ServiceResultStatus.NotFound ? NotFound() : BadRequest(result.Message);
+            }
+
+            return View("AuthorizationForm", result.Data);
         }
 
         [HttpPost]

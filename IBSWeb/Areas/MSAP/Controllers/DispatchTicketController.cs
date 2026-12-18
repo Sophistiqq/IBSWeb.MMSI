@@ -9,7 +9,9 @@ using IBS.Services.MSAP.AccessControl;
 using IBS.Services.MSAP.Attributes;
 using IBS.Utility.MSAP.Constants;
 using IBS.Utility.MSAP.Helpers;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using ApplicationUser = IBS.Models.ApplicationUser;
 
 namespace IBSWeb.Areas.MSAP.Controllers
 {
@@ -262,6 +264,27 @@ namespace IBSWeb.Areas.MSAP.Controllers
 
             TempData["error"] = result.Message;
             return RedirectToAction("EditTicket", new { id = viewModel.DispatchTicketId, customerOrderSlipId = viewModel.CustomerOrderSlipId });
+        }
+
+        [HttpGet]
+        [RequireAnyAccess(ProcedureEnum.EditDispatchTicket, ProcedureEnum.ViewOperations, ProcedureEnum.ReverseBilling)]
+        public async Task<IActionResult> VoidAuthorizationForm(
+            int id,
+            [FromServices] UserManager<ApplicationUser> userManager,
+            CancellationToken cancellationToken)
+        {
+            var currentUser = await userManager.GetUserAsync(User);
+            var preparedBy = !string.IsNullOrWhiteSpace(currentUser?.Name)
+                ? currentUser.Name.Trim()
+                : User.Identity?.Name ?? "System";
+
+            var result = await dispatchTicketService.BuildVoidAuthorizationFormAsync(id, preparedBy, cancellationToken);
+            if (!result.IsSuccess || result.Data == null)
+            {
+                return result.Status == ServiceResultStatus.NotFound ? NotFound() : BadRequest(result.Message);
+            }
+
+            return View("VoidAuthorizationForm", result.Data);
         }
 
         [HttpPost]

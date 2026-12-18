@@ -1,0 +1,261 @@
+@model DispatchTicketVoidAuthorizationFormViewModel
+@{
+    ViewData["Title"] = $"Void Authorization — Dispatch Ticket {Model.DispatchNumber}";
+    ViewData["IsFullWidth"] = true;
+}
+
+<link rel="stylesheet" href="~/msap/css/workflow-ui.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/msap/css/billing-preview.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/msap/css/authorization-form.css" asp-append-version="true" />
+
+<div class="modern-layout billing-preview">
+    <div class="billing-preview-layout billing-preview-layout--standalone">
+        <main class="modern-container billing-preview-content">
+            <div class="flex-stack no-print">
+                <div class="billing-preview-toolbar">
+                    <div class="billing-preview-toolbar-copy">
+                        <nav aria-label="Breadcrumb">
+                            <ol class="ui-breadcrumb">
+                                <li><a asp-action="Index">Dispatch Tickets</a></li>
+                                @if (Model.CustomerOrderSlipId.HasValue)
+                                {
+                                    <li><a asp-controller="CustomerOrderSlip" asp-action="Details" asp-route-id="@Model.CustomerOrderSlipId.Value">COS @(Model.COSNumber ?? $"#{Model.CustomerOrderSlipId}")</a></li>
+                                }
+                                else
+                                {
+                                    <li><a asp-action="Preview" asp-route-id="@Model.DispatchTicketId">@Model.DispatchNumber</a></li>
+                                }
+                                <li aria-current="page">Void Authorization Form</li>
+                            </ol>
+                        </nav>
+                        <h1 class="modern-headline-lg" data-page-header>Dispatch Ticket Void Authorization Form</h1>
+                        <p class="ui-caption ui-muted mb-0">
+                            US Letter printable approval sheet showing exact report variance and downstream Billing, Collection, AP, and COS impact before voiding.
+                        </p>
+                    </div>
+                    <div class="billing-preview-toolbar-actions">
+                        @if (Model.CustomerOrderSlipId.HasValue)
+                        {
+                            <a asp-controller="CustomerOrderSlip" asp-action="Details" asp-route-id="@Model.CustomerOrderSlipId.Value" class="modern-btn-secondary">
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Back to COS
+                            </a>
+                        }
+                        else
+                        {
+                            <a asp-action="Preview" asp-route-id="@Model.DispatchTicketId" class="modern-btn-secondary">
+                                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Back to ticket
+                            </a>
+                        }
+                        <button type="button" class="modern-btn-primary" id="btnPrintDocument">
+                            <span class="material-symbols-outlined" aria-hidden="true">print</span> Print / Save PDF
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="auth-sheet-wrap">
+                <article class="auth-sheet" aria-label="Dispatch Ticket Void Authorization Form">
+                    <div class="auth-header">
+                        <div class="auth-brand">
+                            <img src="~/img/mmsi-logo.png" alt="MMSI Logo" class="auth-brand-logo" />
+                            <div>
+                                <p class="auth-company-name">MALAYAN MARITIME SERVICES INC.</p>
+                                <p class="auth-company-address">
+                                    Office Address: 14th Floor Jollibee Centre, San Miguel Ave., Pasig City<br />
+                                    Phone No.: 633-4302 · 633-9472 · 634-4904<br />
+                                    Business Office: 10 JP Laurel Ave., Sasa, Davao City · Mobile: +639178202692
+                                </p>
+                            </div>
+                        </div>
+                        <div class="auth-meta-right">
+                            <div class="auth-meta-ref">REF: @Model.FormReference</div>
+                            <div>Date Prepared: @Model.GeneratedAt.ToString("dd MMM yyyy HH:mm") PHT</div>
+                            <span class="auth-period-tag @(Model.IsFinalizedPeriod ? "auth-period-tag--final" : "")">@Model.PeriodStatusLabel · @Model.AccountingPeriodLabel</span>
+                        </div>
+                    </div>
+
+                    <div class="auth-doc-title">DISPATCH TICKET VOID AUTHORIZATION &amp; VARIANCE IMPACT FORM</div>
+
+                    <section class="auth-section">
+                        <h3 class="auth-section-title">1. Dispatch Ticket Reference</h3>
+                        <div class="auth-table-scroll">
+                            <table class="auth-ref-table">
+                                <tbody>
+                                    <tr>
+                                        <td class="auth-ref-label">Ticket No.:</td>
+                                        <td class="auth-ref-val"><strong>@Model.DispatchNumber</strong> (@Model.TicketStatus)</td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">COS No.:</td>
+                                        <td class="auth-ref-val">@(string.IsNullOrWhiteSpace(Model.COSNumber) ? "—" : Model.COSNumber)</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="auth-ref-label">Customer:</td>
+                                        <td class="auth-ref-val">@Model.CustomerName</td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">Service Window:</td>
+                                        <td class="auth-ref-val">@Model.ServiceWindowDisplay</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="auth-ref-label">Vessel / Voy:</td>
+                                        <td class="auth-ref-val">@Model.VesselName@(string.IsNullOrWhiteSpace(Model.VoyageNumber) ? "" : $" · Voy {Model.VoyageNumber}")</td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">Port / Terminal:</td>
+                                        <td class="auth-ref-val">@Model.PortTerminal</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="auth-ref-label">Tugboat:</td>
+                                        <td class="auth-ref-val">
+                                            @Model.TugboatName
+                                            @if (Model.IsSubcon)
+                                            {
+                                                <span class="auth-badge-subcon">Subcon@(string.IsNullOrWhiteSpace(Model.ProviderName) ? "" : $" · {Model.ProviderName}")</span>
+                                            }
+                                        </td>
+                                        <td class="auth-ref-gap"></td>
+                                        <td class="auth-ref-label">Service / Hours:</td>
+                                        <td class="auth-ref-val">@Model.ServiceName · @Model.TotalHours.ToString("0.00") billable hrs@(Model.RawDurationHours.HasValue ? $" ({Model.RawDurationHours.Value:0.00} actual)" : "")</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <section class="auth-section">
+                        <h3 class="auth-section-title">2. Financial &amp; Report Variance Impact</h3>
+                        <div class="auth-table-scroll">
+                            <table class="auth-grid-table">
+                                <thead>
+                                    <tr>
+                                        <th>Financial Line / Report Metric</th>
+                                        <th class="num" style="width: 21%;">Current Reported</th>
+                                        <th class="num" style="width: 21%;">After Void</th>
+                                        <th class="num" style="width: 21%;">Report Variance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in Model.VarianceRows)
+                                    {
+                                        <tr class="@(row.IsTotal ? "auth-row-total" : "")">
+                                            <td>@row.Label</td>
+                                            <td class="num">@row.CurrentValue</td>
+                                            <td class="num">@row.AfterVoidValue</td>
+                                            <td class="num @(row.Variance.StartsWith('-') ? "auth-variance-neg" : "")">@row.Variance</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @if (Model.AffectedReports.Count > 0)
+                        {
+                            <div class="@(Model.IsFinalizedPeriod ? "auth-warning-box" : "auth-info-box")">
+                                <strong>Affected Reports &amp; Period Variances (@Model.AccountingPeriodLabel):</strong>
+                                <ul class="auth-report-list">
+                                    @foreach (var report in Model.AffectedReports)
+                                    {
+                                        <li>@report</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                    </section>
+
+                    <section class="auth-section">
+                        <h3 class="auth-section-title">3. Downstream Cascade &amp; Required Unwind Check</h3>
+                        <div class="auth-table-scroll">
+                            <table class="auth-grid-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 18%;">Module</th>
+                                        <th style="width: 20%;">Linked Record</th>
+                                        <th style="width: 14%;">Status</th>
+                                        <th>Cascade Effect &amp; Action Required</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in Model.CascadeRows)
+                                    {
+                                        <tr class="@(row.IsBlocker ? "auth-row-blocker" : "")">
+                                            <td><strong>@row.Area</strong></td>
+                                            <td>@row.Reference</td>
+                                            <td>
+                                                <span class="auth-cascade-tag @(row.IsBlocker ? "auth-cascade-tag--blocker" : "auth-cascade-tag--ok")">@row.Status</span>
+                                            </td>
+                                            <td>@row.ImpactSummary</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @if (Model.RequiredUnwindSteps.Count > 0)
+                        {
+                            <div class="auth-critical-box">
+                                <strong>Mandatory Unwind Sequence Before Voiding Ticket #@Model.DispatchNumber:</strong>
+                                <ol class="auth-report-list">
+                                    @foreach (var step in Model.RequiredUnwindSteps)
+                                    {
+                                        <li>@step</li>
+                                    }
+                                </ol>
+                            </div>
+                        }
+                    </section>
+
+                    <section class="auth-section">
+                        <h3 class="auth-section-title">4. Justification &amp; Approver Remarks</h3>
+                        <div class="auth-reason-box">
+                            <div class="auth-blank-line"></div>
+                            <div class="auth-blank-line"></div>
+                        </div>
+                        <div class="auth-approver-remarks">
+                            <strong>Approver Remarks / Conditions:</strong>
+                            <div class="auth-blank-line"></div>
+                            <div class="auth-checkbox-row">
+                                <span><span class="auth-checkbox-box"></span>Approved as requested</span>
+                                <span><span class="auth-checkbox-box"></span>Approved with conditions noted above</span>
+                                <span><span class="auth-checkbox-box"></span>Disapproved</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="auth-section auth-signoff-section">
+                        <h3 class="auth-section-title">5. Authorization &amp; Sign-Off</h3>
+                        <div class="auth-signatures">
+                            <div class="auth-sig-block">
+                                <div class="auth-sig-role">Prepared By</div>
+                                <div class="auth-sig-line">@Model.PreparedBy</div>
+                                <div class="auth-sig-caption">Signature over Printed Name</div>
+                                <div class="auth-sig-date">Date: @Model.GeneratedAt.ToString("dd MMM yyyy")</div>
+                            </div>
+                            <div class="auth-sig-block">
+                                <div class="auth-sig-role">Approved By</div>
+                                <div class="auth-sig-line">&nbsp;</div>
+                                <div class="auth-sig-caption">Signature over Printed Name &amp; Title</div>
+                                <div class="auth-sig-date">Date: _______________________</div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div class="auth-footer-note">
+                        <span>Internal audit control document — upload signed copy (.pdf, .png, or .jpg) when voiding finalized ticket in MSAP.</span>
+                        <span>Ref: @Model.FormReference</span>
+                    </div>
+                </article>
+            </div>
+        </main>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            const printBtn = document.getElementById('btnPrintDocument');
+            if (printBtn) {
+                printBtn.addEventListener('click', function () {
+                    window.print();
+                });
+            }
+        })();
+    </script>
+}

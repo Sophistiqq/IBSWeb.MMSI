@@ -179,6 +179,7 @@
                                         var showViewAction = ViewData["CanViewActualTicket"] is true;
                                         var showEditAction = CanEditTicketRow(ticket);
                                         var showVoidAction = canVoidTicketRow && ticket.Status != MsapConstants.DispatchTicketStatus.Billed && ticket.Status != MsapConstants.DispatchTicketStatus.Deleted;
+                                        var showVoidAuthFormAction = ticket.Status != MsapConstants.DispatchTicketStatus.Deleted && ticket.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted && (ViewBag.CanEditTicket == true || showViewAction);
                                         <td>
                                             @if (showViewAction)
                                             {
@@ -218,7 +219,7 @@
                                             }
                                         </td>
                                         <td class="text-center">
-                                            @if (showViewAction || showEditAction || showVoidAction)
+                                            @if (showViewAction || showEditAction || showVoidAction || showVoidAuthFormAction)
                                             {
                                                 <div class="relative inline-block text-left dropdown-container">
                                                     <button type="button" class="modern-btn-dropdown dropdown-trigger">
@@ -237,9 +238,15 @@
                                                                 <span class="material-symbols-outlined">edit</span> Edit ticket
                                                             </a>
                                                         }
-                                                        @if ((showViewAction || showEditAction) && showVoidAction)
+                                                        @if ((showViewAction || showEditAction) && (showVoidAction || showVoidAuthFormAction))
                                                         {
                                                             <div class="border-t border-outline-variant my-1"></div>
+                                                        }
+                                                        @if (showVoidAuthFormAction)
+                                                        {
+                                                            <a class="modern-dropdown-item" asp-controller="DispatchTicket" asp-action="VoidAuthorizationForm" asp-route-id="@ticket.DispatchTicketId" target="_blank">
+                                                                <span class="material-symbols-outlined">print</span> Print void auth form
+                                                            </a>
                                                         }
                                                         @if (showVoidAction)
                                                         {
@@ -266,6 +273,7 @@
                                 var showViewAction = ViewData["CanViewActualTicket"] is true;
                                 var showEditAction = CanEditTicketRow(ticket);
                                 var showVoidAction = canVoidTicketRow && ticket.Status != MsapConstants.DispatchTicketStatus.Billed && ticket.Status != MsapConstants.DispatchTicketStatus.Deleted;
+                                var showVoidAuthFormAction = ticket.Status != MsapConstants.DispatchTicketStatus.Deleted && ticket.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted && (ViewBag.CanEditTicket == true || showViewAction);
                                 <tr class="@rowState">
                                     <td>@ticket.Service.ServiceName</td>
                                     <td>
@@ -307,7 +315,7 @@
                                         }
                                     </td>
                                     <td class="text-center">
-                                        @if (showViewAction || showEditAction || showVoidAction)
+                                        @if (showViewAction || showEditAction || showVoidAction || showVoidAuthFormAction)
                                         {
                                             <div class="relative inline-block text-left dropdown-container">
                                                 <button type="button" class="modern-btn-dropdown dropdown-trigger">
@@ -326,9 +334,15 @@
                                                             <span class="material-symbols-outlined">edit</span> Edit ticket
                                                         </a>
                                                     }
-                                                    @if ((showViewAction || showEditAction) && showVoidAction)
+                                                    @if ((showViewAction || showEditAction) && (showVoidAction || showVoidAuthFormAction))
                                                     {
                                                         <div class="border-t border-outline-variant my-1"></div>
+                                                    }
+                                                    @if (showVoidAuthFormAction)
+                                                    {
+                                                        <a class="modern-dropdown-item" asp-controller="DispatchTicket" asp-action="VoidAuthorizationForm" asp-route-id="@ticket.DispatchTicketId" target="_blank">
+                                                            <span class="material-symbols-outlined">print</span> Print void auth form
+                                                        </a>
                                                     }
                                                     @if (showVoidAction)
                                                     {

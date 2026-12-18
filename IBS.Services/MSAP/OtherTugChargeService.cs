@@ -426,6 +426,131 @@ namespace IBS.Services.MSAP
                 : "Provider charges confirmed and applied to AP Other Tugs reporting.");
         }
 
+        public async Task<ServiceResult<OtherTugChargeAuthorizationFormViewModel>> BuildReopenAuthorizationFormAsync(
+            int id,
+            int customerOrderSlipId,
+            string preparedBy,
+            CancellationToken ct)
+        {
+            var charge = await _db.MsapOtherTugCharges
+                .AsNoTracking()
+                .Include(c => c.TugboatOwner)
+                .Include(c => c.Lines)
+                    .ThenInclude(l => l.Ticket)
+                        .ThenInclude(t => t.CustomerOrderSlip)
+                .Include(c => c.Lines)
+                    .ThenInclude(l => l.Ticket)
+                        .ThenInclude(t => t.Customer)
+                .Include(c => c.Lines)
+                    .ThenInclude(l => l.Ticket)
+                        .ThenInclude(t => t.Vessel)
+                .Include(c => c.Lines)
+                    .ThenInclude(l => l.Ticket)
+                        .ThenInclude(t => t.Terminal)
+                            .ThenInclude(term => term!.Port)
+                .Include(c => c.Lines)
+                    .ThenInclude(l => l.Ticket)
+                        .ThenInclude(t => t.Tugboat)
+                .Include(c => c.Lines)
+                    .ThenInclude(l => l.Ticket)
+                        .ThenInclude(t => t.Service)
+                .SingleOrDefaultAsync(c => c.OtherTugChargeId == id
+                    && c.Lines.Any(l => l.Ticket.Customer.Company == MsapConstants.Company_MMSI), ct);
+
+            if (charge == null)
+            {
+                return ServiceResult<OtherTugChargeAuthorizationFormViewModel>.Failure("Provider charge not found.", ServiceResultStatus.NotFound);
+            }
+
+            if (!charge.ConfirmedAt.HasValue)
+            {
+                return ServiceResult<OtherTugChargeAuthorizationFormViewModel>.Failure("Only confirmed provider charges can generate a reopen authorization form.", ServiceResultStatus.ValidationError);
+            }
+
+            var orderedLines = charge.Lines
+                .OrderBy(l => l.Ticket.CustomerOrderSlipId)
+                .ThenBy(l => l.DispatchTicketId)
+                .ToList();
+
+            var anchorTicket = orderedLines
+                .Select(l => l.Ticket)
+                .FirstOrDefault(t => t.CustomerOrderSlipId == customerOrderSlipId)
+                ?? orderedLines.Select(l => l.Ticket).FirstOrDefault();
+
+            var effectiveCosId = anchorTicket?.CustomerOrderSlipId ?? customerOrderSlipId;
+            var cosNumber = !string.IsNullOrWhiteSpace(anchorTicket?.CustomerOrderSlip?.CustomerOrderSlipNumber)
+                ? anchorTicket.CustomerOrderSlip.CustomerOrderSlipNumber
+                : !string.IsNullOrWhiteSpace(anchorTicket?.COSNumber)
+                    ? anchorTicket.COSNumber
+                    : null;
+
+            var portName = anchorTicket?.Terminal?.Port?.PortName;
+            var terminalName = anchorTicket?.Terminal?.TerminalName;
+            var portTerminal = !string.IsNullOrWhiteSpace(portName) && !string.IsNullOrWhiteSpace(terminalName)
+                ? $"{portName} / {terminalName}"
+                : portName ?? terminalName ?? "—";
+
+            var totalAllocated = orderedLines.Sum(l => l.Amount);
+            var (gross, net, inputVat) = totalAllocated > 0m && charge.TugboatOwner != null
+                ? CalculateRecognition(charge.TugboatOwner, charge)
+                : (0m, 0m, 0m);
+
+            var isFinalized = charge.PeriodStatus is MsapPeriodStatus.Final or MsapPeriodStatus.Adjusted;
+            var periodLabel = charge.PeriodStatus switch
+            {
+                MsapPeriodStatus.Final => "Finalized Period",
+                MsapPeriodStatus.Adjusted => "Adjusted Period",
+                _ => "Open Period"
+            };
+
+            var proposedRevision = charge.Revision + 1;
+            var vm = new OtherTugChargeAuthorizationFormViewModel
+            {
+                OtherTugChargeId = charge.OtherTugChargeId,
+                CustomerOrderSlipId = effectiveCosId,
+                FormReference = $"OTC-REOPEN-{charge.OtherTugChargeId}-R{proposedRevision}",
+                GeneratedAt = DateTimeHelper.GetCurrentPhilippineTime(),
+                PreparedBy = string.IsNullOrWhiteSpace(preparedBy) ? "System" : preparedBy.Trim(),
+                CurrentRevision = charge.Revision,
+                ProposedRevision = proposedRevision,
+                IsFinalizedPeriod = isFinalized,
+                PeriodStatusLabel = periodLabel,
+                ProviderName = string.IsNullOrWhiteSpace(charge.ProviderName)
+                    ? charge.TugboatOwner?.TugboatOwnerName ?? "—"
+                    : charge.ProviderName,
+                ProviderReference = charge.ProviderReference,
+                DocumentDate = charge.DocumentDate,
+                IncludesVat = charge.IncludesVat,
+                OwnerVatType = charge.TugboatOwner?.VatType,
+                Remarks = charge.Remarks,
+                ChargePreparedByName = charge.PreparedByName,
+                ChargeUpdatedAt = charge.UpdatedAt,
+                ChargeConfirmedByName = charge.ConfirmedByName,
+                ChargeConfirmedAt = charge.ConfirmedAt,
+                CosNumber = cosNumber,
+                CustomerName = anchorTicket?.Customer?.CustomerName ?? "—",
+                VesselName = anchorTicket?.Vessel?.VesselName ?? "—",
+                PortTerminal = portTerminal,
+                Lines = orderedLines.Select(l => new OtherTugChargeAuthorizationLineRow
+                {
+                    CosNumber = l.Ticket.CustomerOrderSlip?.CustomerOrderSlipNumber ?? l.Ticket.COSNumber ?? "—",
+                    TicketNumber = l.Ticket.DispatchNumber,
+                    TugboatName = l.Ticket.Tugboat?.TugboatName ?? "—",
+                    ServiceName = l.Ticket.Service != null
+                        ? MsapConstants.FormatServiceDisplay(l.Ticket.Service.ServiceNumber, l.Ticket.Service.ServiceName, l.Ticket.Tons)
+                        : "—",
+                    ServiceDate = l.Ticket.DateLeft,
+                    Amount = l.Amount
+                }).ToList(),
+                TotalAllocatedAmount = totalAllocated,
+                RecognizedGross = gross,
+                RecognizedNet = net,
+                RecognizedInputVat = inputVat
+            };
+
+            return ServiceResult<OtherTugChargeAuthorizationFormViewModel>.Success(vm);
+        }
+
         public async Task<ServiceResult> ReopenConfirmedChargeAsync(int id, string reason, string userId, CancellationToken ct, IFormFile? authorizationFile = null)
         {
             string? uploadedAttachment = null;
