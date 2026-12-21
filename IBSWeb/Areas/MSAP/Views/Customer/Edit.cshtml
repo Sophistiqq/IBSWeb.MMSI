@@ -113,7 +113,7 @@
                                 <div class="modern-col-6 d-flex align-items-end pb-2">
                                     <div class="flex flex-column gap-1 w-100">
                                         <label class="modern-label ui-label">Options</label>
-                                        <div class="flex gap-3">
+                                        <div class="flex flex-wrap gap-3">
                                             <label class="flex items-center gap-1">
                                                 <input class="form-check-input" asp-for="WithHoldingVat" /> <span class="text-sm">Withholding VAT</span>
                                             </label>
@@ -122,6 +122,9 @@
                                             </label>
                                             <label class="flex items-center gap-1">
                                                 <input class="form-check-input" asp-for="PrintDiscount" /> <span class="text-sm">Print Discount on Statement</span>
+                                            </label>
+                                            <label class="flex items-center gap-1">
+                                                <input class="form-check-input" asp-for="IsVatInclusive" /> <span class="text-sm">Rates VAT Inclusive</span>
                                             </label>
                                         </div>
                                     </div>

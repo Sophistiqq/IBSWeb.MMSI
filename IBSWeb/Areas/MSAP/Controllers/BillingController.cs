@@ -89,6 +89,9 @@ namespace IBSWeb.Areas.MSAP.Controllers
                     model.PrincipalId = existingDraft.PrincipalId;
                     model.Terms = existingDraft.Terms;
                     model.Remarks = existingDraft.Remarks;
+                    model.IsVatable = existingDraft.IsVatable;
+                    model.IsVatInclusive = existingDraft.IsVatInclusive;
+                    model.PrintWht = existingDraft.PrintWht;
                     model.PrintDiscount = existingDraft.PrintDiscount;
                     model.AgencyIncentiveRepresentativeId = existingDraft.AgencyIncentiveRepresentativeId;
                     model.AgentCommissionRepresentativeId = existingDraft.AgentCommissionRepresentativeId;
@@ -119,7 +122,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [RequireAccess(ProcedureEnum.CreateBilling, "Access denied. You don't have permission to create Billings.")]
-        public async Task<IActionResult> Create([Bind("CustomerId,PrincipalId,BilledTo,MsapBillingNumber,SuggestedBirNumber,Date,CustomerOrderSlipId,SeparateBaf,BafBillingNumber,IsUndocumented,CosDiscountPercent,SkipCosDiscount,DiscountOnTariff,DiscountOnBaf,SbmaEnabled,Terms,Remarks,AgencyIncentiveRepresentativeId,AgentCommissionRepresentativeId,TicketBasisOverrides")] Billing model, CancellationToken cancellationToken)
+        public async Task<IActionResult> Create([Bind("CustomerId,PrincipalId,BilledTo,MsapBillingNumber,SuggestedBirNumber,Date,CustomerOrderSlipId,SeparateBaf,BafBillingNumber,IsUndocumented,HasTaxSettingsInput,IsVatable,IsVatInclusive,PrintWht,PrintDiscount,CosDiscountPercent,SkipCosDiscount,DiscountOnTariff,DiscountOnBaf,SbmaEnabled,Terms,Remarks,AgencyIncentiveRepresentativeId,AgentCommissionRepresentativeId,TicketBasisOverrides")] Billing model, CancellationToken cancellationToken)
         {
             try
             {
@@ -151,7 +154,7 @@ namespace IBSWeb.Areas.MSAP.Controllers
         [ValidateAntiForgeryToken]
         [RequireAccess(ProcedureEnum.CreateBilling)]
         public async Task<IActionResult> PreviewPreparation(
-            [Bind("CustomerId,CustomerOrderSlipId,PrincipalId,BilledTo,MsapBillingNumber,Date,SeparateBaf,BafBillingNumber,IsUndocumented,CosDiscountPercent,SkipCosDiscount,DiscountOnTariff,DiscountOnBaf,SbmaEnabled,Terms,Remarks,AgencyIncentiveRepresentativeId,AgentCommissionRepresentativeId,TicketBasisOverrides")] Billing model,
+            [Bind("CustomerId,CustomerOrderSlipId,PrincipalId,BilledTo,MsapBillingNumber,Date,SeparateBaf,BafBillingNumber,IsUndocumented,HasTaxSettingsInput,IsVatable,IsVatInclusive,PrintWht,PrintDiscount,CosDiscountPercent,SkipCosDiscount,DiscountOnTariff,DiscountOnBaf,SbmaEnabled,Terms,Remarks,AgencyIncentiveRepresentativeId,AgentCommissionRepresentativeId,TicketBasisOverrides")] Billing model,
             CancellationToken cancellationToken)
         {
             if (ModelState.Any(entry => (entry.Key is nameof(Billing.CosDiscountPercent) or nameof(Billing.SkipCosDiscount) or nameof(Billing.SbmaEnabled))
@@ -772,9 +775,12 @@ namespace IBSWeb.Areas.MSAP.Controllers
 
                 if (printDiscount)
                 {
-                    var totalGross = billing.BasicBillingId == null
+                    var rawTotalGross = billing.BasicBillingId == null
                         ? (billing.PaidDispatchTickets?.Sum(t => t.DispatchBillingAmount + (billing.BafBilling == null ? t.BAFBillingAmount : 0)) ?? billing.Amount)
                         : (billing.PaidDispatchTickets?.Sum(t => t.BAFBillingAmount) ?? billing.Amount);
+                    var totalGross = billing.PaidDispatchTickets != null && billing.IsVatable && !billing.IsVatInclusive
+                        ? Math.Round(rawTotalGross * 1.12m, 2)
+                        : rawTotalGross;
                     var totalDiscount = totalGross - billing.Amount;
                     if (totalDiscount > 0)
                     {

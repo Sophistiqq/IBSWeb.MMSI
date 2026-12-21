@@ -25,7 +25,8 @@ namespace IBS.Services.MSAP
             decimal basicGross,
             decimal bafGross,
             decimal netOfDiscount,
-            bool isVatable)
+            bool isVatable,
+            bool isVatInclusive = true)
         {
             if (rate <= 0m)
             {
@@ -40,7 +41,7 @@ namespace IBS.Services.MSAP
             var baseAmount = basis switch
             {
                 BaseGross => basicGross + bafGross,
-                BaseNetOfVat => isVatable
+                BaseNetOfVat => isVatable && isVatInclusive
                     ? Math.Round(netOfDiscount / VatMultiplier, 2, MidpointRounding.AwayFromZero)
                     : netOfDiscount,
                 BaseBasicOnly => basicGross,

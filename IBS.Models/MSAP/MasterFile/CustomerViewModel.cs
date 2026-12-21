@@ -18,6 +18,7 @@ namespace IBS.Models.MSAP.MasterFile
             WithHoldingVat = entity.WithHoldingVat;
             WithHoldingTax = entity.WithHoldingTax;
             PrintDiscount = entity.PrintDiscount;
+            IsVatInclusive = entity.IsVatInclusive;
             IsActive = entity.IsActive;
             CreatedBy = entity.CreatedBy;
             CreatedDate = entity.CreatedDate;

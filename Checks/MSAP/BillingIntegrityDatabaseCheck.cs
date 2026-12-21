@@ -48,6 +48,17 @@ namespace Checks.MSAP
                 && preview.Data.All(x => x.COSNumber == job.CustomerOrderSlipNumber)
                 && tickets.All(x => x.BillingId == null), "Split preparation lost canonical COS, duplicated amounts or changed actual tickets.");
 
+            var vatExclusivePreview = await billing.PrepareBillingAsync(new Billing
+            {
+                MsapBillingNumber = "V" + number[1..], Date = split.Date, CustomerId = job.CustomerId,
+                CustomerOrderSlipId = cosId, BilledTo = "LOCAL", HasTaxSettingsInput = true,
+                IsVatable = true, IsVatInclusive = false
+            }, "Billing check", "MMSI", default);
+            Check(vatExclusivePreview.IsSuccess && vatExclusivePreview.Data!.Count == 1
+                && vatExclusivePreview.Data[0].Amount == 123.20m
+                && vatExclusivePreview.Data[0].DispatchAmount + vatExclusivePreview.Data[0].BAFAmount == 123.20m,
+                "VAT-exclusive billing preview did not gross up charges by 12% VAT cleanly.");
+
             var splitCreated = await billing.CreateBillingAsync(split, "Billing check", "MMSI", default);
             Check(splitCreated.IsSuccess, splitCreated.Message ?? "Split preparation failed.");
             int basicId = splitCreated.Data;

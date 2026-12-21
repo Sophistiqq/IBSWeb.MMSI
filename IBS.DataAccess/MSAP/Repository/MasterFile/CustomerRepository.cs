@@ -78,6 +78,8 @@ namespace IBS.DataAccess.MSAP.Repository.MasterFile
             existingCustomer.CustomerType = model.CustomerType;
             existingCustomer.WithHoldingVat = model.WithHoldingVat;
             existingCustomer.WithHoldingTax = model.WithHoldingTax;
+            existingCustomer.PrintDiscount = model.PrintDiscount;
+            existingCustomer.IsVatInclusive = model.IsVatInclusive;
             existingCustomer.ZipCode = model.ZipCode;
             existingCustomer.VatType = model.VatType;
             existingCustomer.Type = model.Type;
@@ -152,6 +154,8 @@ namespace IBS.DataAccess.MSAP.Repository.MasterFile
                 businessStyle = c.BusinessStyle ?? "-",
                 withholdingTax = c.WithHoldingTax,
                 withholdingVat = c.WithHoldingVat,
+                isVatInclusive = c.IsVatInclusive,
+                printDiscount = c.PrintDiscount,
                 hasPrincipal = principalLookup.Contains(c.CustomerId)
             }).ToList();
         }

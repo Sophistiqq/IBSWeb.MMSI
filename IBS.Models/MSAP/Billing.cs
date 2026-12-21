@@ -353,6 +353,9 @@ namespace IBS.Models.MSAP
         public bool? SbmaEnabled { get; set; }
 
         [NotMapped]
+        public bool HasTaxSettingsInput { get; set; }
+
+        [NotMapped]
         public bool CanDiscard { get; set; }
 
         [NotMapped]

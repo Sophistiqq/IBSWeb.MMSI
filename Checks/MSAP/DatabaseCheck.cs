@@ -236,7 +236,17 @@ namespace Checks.MSAP
                 Check(createdBill.IsSuccess, createdBill.Message ?? "Billing creation failed.");
                 Check(bill.Terms == "CHECK17" && bill.DueDate == job.Date.AddDays(17),
                     "MSAP billing did not use the shared Filpride term with an empty local terms table.");
-                Check(bill.Amount == 100m && bill.Balance == 100m && bill.IsVatInclusive && bill.IsVatable && !bill.PrintWht, "Billing accepted tax overrides instead of customer settings.");
+                Check(bill.Amount == 100m && bill.Balance == 100m && bill.IsVatInclusive && bill.IsVatable && !bill.PrintWht, "Billing without tax-input flag did not inherit customer tax defaults.");
+                var vatExProbe = new Billing
+                {
+                    CustomerOrderSlipId = job.CustomerOrderSlipId, Date = job.Date, CustomerId = customer.CustomerId, BilledTo = "CHECK01", MsapBillingNumber = "B-VATEX",
+                    IsUndocumented = true, HasTaxSettingsInput = true, IsVatable = true, IsVatInclusive = false, PrintWht = true,
+                    ToBillDispatchTickets = [ticket.DispatchTicketId.ToString()]
+                };
+                var vatExPreview = await billingService.PrepareBillingAsync(vatExProbe, "check", "MMSI", default);
+                Check(vatExPreview.IsSuccess && vatExPreview.Data != null && vatExPreview.Data[0].Amount == 112m
+                    && vatExPreview.Data[0].Balance == 112m && !vatExPreview.Data[0].IsVatInclusive && vatExPreview.Data[0].PrintWht,
+                    "Explicit VAT-exclusive tax override did not gross up billing amount by 12% VAT.");
                 Check((await audits.GetAuditTrailsByEntityAsync("Billing", bill.MsapBillingId, default)).Any(a => a.ReferenceNumber == bill.MsapBillingNumber), "Billing creation audit lost its ID.");
                 Check(!(await billingService.PostBillingAsync(bill.MsapBillingId, "check", default, "denied", bill.Revision)).IsSuccess,
                     "Billing creation access must not grant final approval.");

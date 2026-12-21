@@ -62,6 +62,10 @@ namespace IBS.Models.MSAP.MasterFile
         [Column("print_discount")]
         public bool PrintDiscount { get; set; }
 
+        [Display(Name = "Rates VAT Inclusive")]
+        [Column("is_vat_inclusive")]
+        public bool IsVatInclusive { get; set; } = true;
+
         public bool IsActive { get; set; } = true;
 
         [Display(Name = "Created By")]

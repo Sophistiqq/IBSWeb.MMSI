@@ -25,6 +25,10 @@
           data-initial-terms="@Model.Terms"
           data-initial-agency-inc="@Model.AgencyIncentiveRepresentativeId"
           data-initial-agent-com="@Model.AgentCommissionRepresentativeId"
+          data-initial-vatable="@Model.IsVatable.ToString().ToLowerInvariant()"
+          data-initial-vat-inclusive="@Model.IsVatInclusive.ToString().ToLowerInvariant()"
+          data-initial-print-wht="@Model.PrintWht.ToString().ToLowerInvariant()"
+          data-initial-print-discount="@Model.PrintDiscount.ToString().ToLowerInvariant()"
           data-suggested-bir-number="@ViewData["SuggestedBirNumber"]"
           data-suggested-bir-baf-number="@ViewData["SuggestedBirBafNumber"]">
         @Html.AntiForgeryToken()
@@ -73,45 +77,37 @@
                         <div><span class="ui-caption ui-muted">Service dates</span><p id="bookingDates" class="ui-body">—</p></div>
                         <div><span class="ui-caption ui-muted">Terms</span><p id="bookingTerms" class="ui-body">—</p></div>
                     </div>
-                    <div class="billing-vat-settings" aria-label="Tax settings">
-                        <label class="billing-setting-card">
-                            <input type="checkbox" id="customerVat" disabled />
-                            <span class="material-symbols-outlined billing-setting-check" aria-hidden="true">check</span>
-                            <span class="ui-label">VAT</span>
-                        </label>
-                        <label class="billing-setting-card">
-                            <input type="checkbox" id="customerVatInclusive" checked disabled />
-                            <span class="material-symbols-outlined billing-setting-check" aria-hidden="true">check</span>
-                            <span class="ui-label">VAT inclusive</span>
-                        </label>
-                        <label class="billing-setting-card">
-                            <input type="checkbox" id="customerWithholding" disabled />
-                            <span class="material-symbols-outlined billing-setting-check" aria-hidden="true">check</span>
-                            <span class="ui-label">Print withholding</span>
-                        </label>
-                        <label class="billing-setting-card">
-                            <input type="checkbox" id="customerPrintDiscount" disabled />
-                            <span class="material-symbols-outlined billing-setting-check" aria-hidden="true">check</span>
-                            <span class="ui-label">Print discount</span>
-                        </label>
-                    </div>
+                    <p class="ui-caption ui-muted billing-meta-flags" aria-label="Customer tax defaults">
+                        <span>Customer defaults:</span> <span id="customerTaxDefaults">—</span>
+                    </p>
                 </section>
 
                 <section class="ui-panel ui-stack" aria-labelledby="billingHeading">
                     <div class="billing-section-heading billing-details-heading">
                         <h2 id="billingHeading" class="ui-section-title">Billing details</h2>
-                        <div class="billing-options">
-                            <label class="billing-option"><input asp-for="PrintDiscount" id="billingPrintDiscount" /> Print discount</label>
-                            <label class="billing-option"><input asp-for="IsUndocumented" /> Undocumented</label>
-                            <label class="billing-option" title="@(isEditingDraft ? "Discard draft first to change Basic and BAF split." : null)"><input asp-for="SeparateBaf" disabled="@isEditingDraft" /> Separate Basic and BAF</label>
-                            <label class="billing-option" id="sbmaCard" hidden title="Subic Bay Metropolitan Authority share."><input type="checkbox" name="SbmaEnabled" id="SbmaEnabled" value="true" disabled /> Apply SBMA share</label>
-                            <input type="hidden" name="SbmaEnabled" id="sbmaFalse" value="false" disabled />
-                            @if (isEditingDraft)
-                            {
-                                <input type="hidden" name="SeparateBaf" value="@Model.SeparateBaf.ToString().ToLowerInvariant()" />
-                            }
-                        </div>
+                        <details id="billingOptionsDisclosure" class="billing-options-disclosure" open>
+                            <summary class="billing-options-summary">
+                                <span class="billing-options-summary-label">Options</span>
+                                <span id="billingOptionsSummaryCount" class="ui-caption ui-muted"></span>
+                            </summary>
+                            <div class="billing-options">
+                                <input type="hidden" name="HasTaxSettingsInput" value="true" />
+                                <label class="billing-option"><input asp-for="IsVatable" id="billingIsVatable" /> VAT</label>
+                                <label class="billing-option" id="billingVatInclusiveOption"><input asp-for="IsVatInclusive" id="billingIsVatInclusive" /> VAT inclusive</label>
+                                <label class="billing-option"><input asp-for="PrintWht" id="billingPrintWht" /> Print withholding</label>
+                                <label class="billing-option"><input asp-for="PrintDiscount" id="billingPrintDiscount" /> Print discount</label>
+                                <label class="billing-option"><input asp-for="IsUndocumented" /> Undocumented</label>
+                                <label class="billing-option" title="@(isEditingDraft ? "Discard draft first to change Basic and BAF split." : null)"><input asp-for="SeparateBaf" disabled="@isEditingDraft" /> Separate Basic and BAF</label>
+                                <label class="billing-option" id="sbmaCard" hidden title="Subic Bay Metropolitan Authority share."><input type="checkbox" name="SbmaEnabled" id="SbmaEnabled" value="true" disabled /> Apply SBMA share</label>
+                                <input type="hidden" name="SbmaEnabled" id="sbmaFalse" value="false" disabled />
+                                @if (isEditingDraft)
+                                {
+                                    <input type="hidden" name="SeparateBaf" value="@Model.SeparateBaf.ToString().ToLowerInvariant()" />
+                                }
+                            </div>
+                        </details>
                     </div>
+                    <p id="taxOverrideHint" class="ui-caption schedule-review-attention mb-0" hidden></p>
                     <div class="billing-number-fields">
                         <div class="ui-field">
                             <label for="MsapBillingNumber" id="basicNumberLabel" class="ui-label">Billing number *</label>
@@ -220,7 +216,7 @@
                         <div class="billing-amount"><span>Basic amount</span><strong id="basicGross">0.00</strong></div>
                         <div class="billing-amount billing-discount-row" hidden><span>Less: customer discount</span><strong id="basicDiscount">0.00</strong></div>
                         <div class="billing-amount billing-discount-row" hidden><span>Net basic amount</span><strong id="basicCharges">0.00</strong></div>
-                        <div class="billing-amount" id="basicVatRow" hidden><span>VAT included</span><strong id="basicVat">0.00</strong></div>
+                        <div class="billing-amount" id="basicVatRow" hidden><span id="basicVatLabel">VAT included</span><strong id="basicVat">0.00</strong></div>
                         <div class="billing-amount" id="basicEwtRow" hidden><span>Less: withholding tax</span><strong id="basicEwt">0.00</strong></div>
                         <div class="billing-amount billing-summary-total"><strong>Amount due</strong><strong id="basicDue">0.00</strong></div>
                         <div class="billing-amount billing-summary-note"><span>SBMA share</span><strong id="sbmaAmount">0.00</strong></div>
@@ -230,7 +226,7 @@
                         <div class="billing-amount"><span>BAF amount</span><strong id="bafGross">0.00</strong></div>
                         <div class="billing-amount billing-discount-row" hidden><span>Less: customer discount</span><strong id="bafDiscount">0.00</strong></div>
                         <div class="billing-amount billing-discount-row" hidden><span>Net BAF amount</span><strong id="bafCharges">0.00</strong></div>
-                        <div class="billing-amount" id="bafVatRow" hidden><span>VAT included</span><strong id="bafVat">0.00</strong></div>
+                        <div class="billing-amount" id="bafVatRow" hidden><span id="bafVatLabel">VAT included</span><strong id="bafVat">0.00</strong></div>
                         <div class="billing-amount" id="bafEwtRow" hidden><span>Less: withholding tax</span><strong id="bafEwt">0.00</strong></div>
                         <div class="billing-amount billing-summary-total"><strong>Amount due</strong><strong id="bafDue">0.00</strong></div>
                         <p id="balanceNote" class="ui-caption ui-muted">The charges are included in one billing balance.</p>

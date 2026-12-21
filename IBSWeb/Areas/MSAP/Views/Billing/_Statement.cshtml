@@ -211,9 +211,12 @@
                         <table class="statement-table statement-totals" style="font-size: 12px; margin-left: 0;">
                             @if (printDiscount)
                             {
-                                var totalGross = Model.BasicBilling == null && !Model.BasicBillingId.HasValue
+                                var rawTotalGross = Model.BasicBilling == null && !Model.BasicBillingId.HasValue
                                     ? (Model.PaidDispatchTickets?.Sum(t => t.DispatchBillingAmount + (Model.BafBilling == null ? t.BAFBillingAmount : 0)) ?? Model.Amount)
                                     : (Model.PaidDispatchTickets?.Sum(t => t.BAFBillingAmount) ?? Model.Amount);
+                                var totalGross = Model.PaidDispatchTickets != null && Model.IsVatable && !Model.IsVatInclusive
+                                    ? Math.Round(rawTotalGross * 1.12m, 2)
+                                    : rawTotalGross;
                                 var totalDiscount = totalGross - Model.Amount;
                                 if (totalDiscount > 0)
                                 {

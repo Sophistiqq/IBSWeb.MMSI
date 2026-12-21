@@ -4,6 +4,13 @@ User-facing updates and improvements for the **MMSI Sales & Accounting Program (
 
 ---
 
+## [v0.1.7] - 2026-12-21
+
+### Added
+- **Customer VAT-Inclusive Default & Overridable Billing Tax Settings:** Added a **Rates VAT Inclusive** default on Customer master files (defaulting to on so existing customers remain unchanged) and allowed **VAT**, **VAT inclusive**, **Print withholding**, and **Print discount** to be overridden during **Billing Preparation** with live 12% VAT gross-up for VAT-exclusive billings, plain-text customer defaults, and matching override flags on **Billing Review**.
+
+---
+
 ## [v0.1.6] - 2026-12-18
 
 ### Added

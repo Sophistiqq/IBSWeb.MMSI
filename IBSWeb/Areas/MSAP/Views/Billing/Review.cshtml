@@ -62,6 +62,14 @@
                         var hasTermsOverride = !string.IsNullOrWhiteSpace(Model.Terms)
                             && !string.Equals(Model.Terms.Trim(), masterDefaultTerms, StringComparison.OrdinalIgnoreCase);
                         var hasDueDateChange = billingChanges.Any(c => c.Field == nameof(Billing.DueDate));
+                        var customerDefaultVatable = Model.Customer.VatType == MsapConstants.VatType_Vatable;
+                        var customerDefaultVatInclusive = Model.Customer.IsVatInclusive;
+                        var customerDefaultPrintWht = Model.Customer.WithHoldingTax;
+                        var customerDefaultPrintDiscount = Model.Customer.PrintDiscount;
+                        var hasVatOverride = Model.IsVatable != customerDefaultVatable;
+                        var hasVatBasisOverride = Model.IsVatable && Model.IsVatInclusive != customerDefaultVatInclusive;
+                        var hasWhtOverride = Model.PrintWht != customerDefaultPrintWht;
+                        var hasPrintDiscountOverride = Model.PrintDiscount != customerDefaultPrintDiscount;
                     }
                     @if (hasSeriesOverride)
                     {
@@ -70,6 +78,22 @@
                     @if (hasTermsOverride)
                     {
                         <span class="schedule-status-pill ui-status ui-attention" title="Payment terms differ from the customer/principal master file default">Terms overridden</span>
+                    }
+                    @if (hasVatOverride)
+                    {
+                        <span class="schedule-status-pill ui-status ui-attention" title="VAT status differs from the customer master file default">VAT overridden</span>
+                    }
+                    @if (hasVatBasisOverride)
+                    {
+                        <span class="schedule-status-pill ui-status ui-attention" title="VAT inclusive/exclusive basis differs from the customer master file default">VAT basis overridden</span>
+                    }
+                    @if (hasWhtOverride)
+                    {
+                        <span class="schedule-status-pill ui-status ui-attention" title="Withholding tax setting differs from the customer master file default">WHT overridden</span>
+                    }
+                    @if (hasPrintDiscountOverride)
+                    {
+                        <span class="schedule-status-pill ui-status ui-attention" title="Discount visibility differs from the customer master file default">Discount display overridden</span>
                     }
                     @if (isPendingAuthUpload && Model.Status is MsapConstants.BillingStatus.ForPosting or MsapConstants.BillingStatus.Reviewed)
                     {
@@ -403,7 +427,18 @@
                         <p class="ui-body billing-remarks-text">@Model.Remarks</p>
                     </div>
                 }
-                <p class="ui-caption ui-muted billing-meta-flags">@(Model.IsVatable ? "VAT" : "Non-VAT") · @(Model.IsVatInclusive ? "VAT inclusive" : "VAT exclusive") · @(Model.PrintWht ? "Print withholding" : "No printed withholding") · @(Model.PrintDiscount ? "Print discount" : "Confidential discount")</p>
+                <p class="ui-caption ui-muted billing-meta-flags">
+                    <span class="@(hasVatOverride ? "schedule-review-attention" : "")">@(Model.IsVatable ? "VAT" : "Non-VAT")@(hasVatOverride ? " (Overridden)" : "")</span>
+                    @if (Model.IsVatable)
+                    {
+                        <span> · </span>
+                        <span class="@(hasVatBasisOverride ? "schedule-review-attention" : "")">@(Model.IsVatInclusive ? "VAT inclusive" : "VAT exclusive")@(hasVatBasisOverride ? " (Overridden)" : "")</span>
+                    }
+                    <span> · </span>
+                    <span class="@(hasWhtOverride ? "schedule-review-attention" : "")">@(Model.PrintWht ? "Print withholding" : "No printed withholding")@(hasWhtOverride ? " (Overridden)" : "")</span>
+                    <span> · </span>
+                    <span class="@(hasPrintDiscountOverride ? "schedule-review-attention" : "")">@(Model.PrintDiscount ? "Print discount" : "Confidential discount")@(hasPrintDiscountOverride ? " (Overridden)" : "")</span>
+                </p>
             </section>
             <section class="modern-card ui-card billing-charges-card" aria-labelledby="reviewChargesHeading">
                 <div class="billing-charges-header">
@@ -657,6 +692,10 @@
                         <div class="billing-total-item is-primary @(amountChange != null ? "schedule-review-attention" : "")">
                             <div class="billing-total-label">
                                 <span class="ui-body"><strong>Statement total</strong></span>
+                                @if (Model.IsVatable && !Model.IsVatInclusive)
+                                {
+                                    <small class="ui-caption ui-muted">Includes 12% VAT on VAT-exclusive rates</small>
+                                }
                                 @if (amountChange != null)
                                 {
                                     <small class="ui-caption">Revised from <strong>@amountChange.Before</strong></small>

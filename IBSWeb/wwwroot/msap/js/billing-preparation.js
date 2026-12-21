@@ -18,6 +18,7 @@ $(function () {
     const initialAgencyInc = form.dataset.initialAgencyInc || '';
     const initialAgentCom = form.dataset.initialAgentCom || '';
     let syncingTerms = false;
+    let restoredDraftTax = false;
     let commercialEnabled = false;
     let defaultDiscount = 0;
     const money = value => Number(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -57,6 +58,98 @@ $(function () {
         JobProgress.load(document.getElementById('financialJobProgress'), {});
         updateSummary();
         enableActions();
+    }
+
+    function getTaxSettings() {
+        const $vat = $('#billingIsVatable');
+        const $vatInc = $('#billingIsVatInclusive');
+        const $wht = $('#billingPrintWht');
+        const $printDisc = $('#billingPrintDiscount');
+        if ($vat.length) {
+            return {
+                isVatable: $vat.is(':checked'),
+                isVatInclusive: $vatInc.is(':checked'),
+                printWht: $wht.is(':checked'),
+                printDiscount: $printDisc.is(':checked')
+            };
+        }
+        return {
+            isVatable: customer?.vatType === 'Vatable',
+            isVatInclusive: customer?.isVatInclusive !== false,
+            printWht: !!customer?.withholdingTax,
+            printDiscount: !!customer?.printDiscount
+        };
+    }
+
+    function syncTaxToggleState() {
+        const isVatable = $('#billingIsVatable').is(':checked');
+        $('#billingIsVatInclusive').prop('disabled', !isVatable);
+    }
+
+    function updateCustomerTaxDefaultsText() {
+        if (!customer) {
+            $('#customerTaxDefaults').text('—');
+            return;
+        }
+        const parts = [];
+        const isVatable = customer.vatType === 'Vatable';
+        parts.push(isVatable ? 'VAT' : `Non-VAT (${customer.vatType})`);
+        if (isVatable) {
+            parts.push(customer.isVatInclusive !== false ? 'VAT inclusive' : 'VAT exclusive');
+        }
+        parts.push(customer.withholdingTax ? 'Print withholding' : 'No printed withholding');
+        parts.push(customer.printDiscount ? 'Print discount' : 'Confidential discount');
+        $('#customerTaxDefaults').text(parts.join(' · '));
+    }
+
+    function updateTaxOverrideHint() {
+        if (!customer) {
+            $('#taxOverrideHint').prop('hidden', true).text('');
+            return;
+        }
+        const current = getTaxSettings();
+        const defVatable = customer.vatType === 'Vatable';
+        const defVatInclusive = customer.isVatInclusive !== false;
+        const defWht = !!customer.withholdingTax;
+        const defPrintDiscount = !!customer.printDiscount;
+        const diffs = [];
+        if (current.isVatable !== defVatable) {
+            diffs.push(`VAT: ${defVatable ? 'VAT' : 'Non-VAT'} → ${current.isVatable ? 'VAT' : 'Non-VAT'}`);
+        }
+        if (current.isVatable && current.isVatInclusive !== defVatInclusive) {
+            diffs.push(`VAT basis: ${defVatInclusive ? 'inclusive' : 'exclusive'} → ${current.isVatInclusive ? 'inclusive' : 'exclusive'}`);
+        }
+        if (current.printWht !== defWht) {
+            diffs.push(`Withholding: ${defWht ? 'print' : 'none'} → ${current.printWht ? 'print' : 'none'}`);
+        }
+        if (current.printDiscount !== defPrintDiscount) {
+            diffs.push(`Discount: ${defPrintDiscount ? 'print' : 'confidential'} → ${current.printDiscount ? 'print' : 'confidential'}`);
+        }
+        $('#taxOverrideHint')
+            .prop('hidden', diffs.length === 0)
+            .text(diffs.length ? `Tax override (${diffs.join('; ')}) — flagged for reviewer.` : '');
+    }
+
+    function updateOptionsSummaryCount() {
+        const $summary = $('#billingOptionsSummaryCount');
+        if (!$summary.length) return;
+        const labels = [];
+        const candidates = [
+            ['#billingIsVatable', 'VAT'],
+            ['#billingIsVatInclusive', 'VAT inclusive'],
+            ['#billingPrintWht', 'Withholding'],
+            ['#billingPrintDiscount', 'Print discount'],
+            ['#IsUndocumented', 'Undocumented'],
+            ['#SeparateBaf', 'Separate BAF'],
+            ['#SbmaEnabled', 'SBMA']
+        ];
+        for (const [selector, label] of candidates) {
+            const $el = $(selector);
+            if (!$el.length || $el.closest('[hidden]').length) continue;
+            if (selector === '#billingIsVatInclusive' && !$('#billingIsVatable').is(':checked')) continue;
+            if ($el.is(':checked')) labels.push(label);
+        }
+        $summary.text(labels.length ? labels.join(' · ') : 'None');
     }
 
     function updateTermsOverrideHint() {
@@ -139,6 +232,7 @@ $(function () {
         $('#bafCharges').text(money(baf));
         for (const [kind, amount] of [['basic', basic], ['baf', baf]]) {
             const totals = statementTotals(amount);
+            $('#' + kind + 'VatLabel').text(totals.vatExclusive ? 'Add: 12% VAT' : 'VAT included');
             $('#' + kind + 'VatRow').prop('hidden', totals.vat === 0);
             $('#' + kind + 'Vat').text(money(totals.vat));
             $('#' + kind + 'EwtRow').prop('hidden', totals.ewt === 0);
@@ -152,6 +246,7 @@ $(function () {
         $('#combinedDue').text(money(statementTotals(basic + baf).due));
         $('#balanceNote').text(split ? 'Payments and remaining balances are tracked separately for each billing number.' : 'The charges are included in one billing balance.');
         $('#preparationNote').text(split ? 'One preparation · Two billing numbers · Separate balances' : 'One preparation · One billing number');
+        updateOptionsSummaryCount();
         updateCommissionPreviews(basicGross, bafGross, basic + baf);
     }
 
@@ -161,7 +256,10 @@ $(function () {
         if (rep.rateMode === 'Flat') return roundMoney(rate);
         let baseAmount = netOfDiscount;
         if (rep.calculationBase === 'Gross') baseAmount = basicGross + bafGross;
-        else if (rep.calculationBase === 'NetOfVat') baseAmount = customer?.vatType === 'Vatable' ? roundMoney(netOfDiscount / 1.12) : netOfDiscount;
+        else if (rep.calculationBase === 'NetOfVat') {
+            const { isVatable, isVatInclusive } = getTaxSettings();
+            baseAmount = isVatable && isVatInclusive ? roundMoney(netOfDiscount / 1.12) : netOfDiscount;
+        }
         else if (rep.calculationBase === 'BasicOnly') baseAmount = basicGross;
         else if (rep.calculationBase === 'BafOnly') baseAmount = bafGross;
         return baseAmount > 0 ? roundMoney(baseAmount * (rate / 100)) : 0;
@@ -225,11 +323,13 @@ $(function () {
         return (Math.abs(cents - floor - 0.5) < 1e-8 ? floor + floor % 2 : Math.round(cents)) / 100;
     }
 
-    function statementTotals(gross) {
-        const vat = customer?.vatType === 'Vatable' ? roundMoney(gross * 0.12 / 1.12) : 0;
+    function statementTotals(baseAmount) {
+        const { isVatable, isVatInclusive, printWht } = getTaxSettings();
+        const gross = isVatable && !isVatInclusive ? roundMoney(baseAmount * 1.12) : baseAmount;
+        const vat = isVatable ? roundMoney(gross * 0.12 / 1.12) : 0;
         const net = roundMoney(gross - vat);
-        const ewt = customer?.withholdingTax ? roundMoney(net * 0.02) : 0;
-        return { vat, ewt, due: roundMoney(gross - ewt) };
+        const ewt = printWht ? roundMoney(net * 0.02) : 0;
+        return { gross, vat, ewt, due: roundMoney(gross - ewt), vatExclusive: isVatable && !isVatInclusive };
     }
 
     function appliedDiscount(ticket) {
@@ -345,7 +445,10 @@ $(function () {
         $principal.empty().append('<option value="">Select principal</option>');
         $recipient.empty().append('<option value="LOCAL">Customer</option>').val('LOCAL').trigger('change');
         updateRecipient();
-        $('#customerVat, #customerWithholding, #customerPrintDiscount').prop('checked', false);
+        $('#billingIsVatable, #billingIsVatInclusive, #billingPrintWht, #billingPrintDiscount').prop('checked', false);
+        updateCustomerTaxDefaultsText();
+        updateTaxOverrideHint();
+        syncTaxToggleState();
         const id = $customer.val();
         if (!id) return;
         try {
@@ -363,10 +466,22 @@ $(function () {
             $cos.prop('disabled', false);
             principals.forEach(principal => $principal.append($('<option>').val(principal.value).text(principal.name)));
             if (principals.length) $recipient.append('<option value="PRINCIPAL">Principal</option>');
-            $('#customerVat').prop('checked', customer.vatType === 'Vatable');
-            $('#customerWithholding').prop('checked', !!customer.withholdingTax);
-            $('#customerPrintDiscount, #billingPrintDiscount').prop('checked', !!customer.printDiscount);
             const isInitialEdit = Boolean(initialCos) && form.dataset.editingDraft === 'true';
+            updateCustomerTaxDefaultsText();
+            if (isInitialEdit && !restoredDraftTax) {
+                $('#billingIsVatable').prop('checked', form.dataset.initialVatable === 'true');
+                $('#billingIsVatInclusive').prop('checked', form.dataset.initialVatInclusive === 'true');
+                $('#billingPrintWht').prop('checked', form.dataset.initialPrintWht === 'true');
+                $('#billingPrintDiscount').prop('checked', form.dataset.initialPrintDiscount === 'true');
+                restoredDraftTax = true;
+            } else {
+                $('#billingIsVatable').prop('checked', customer.vatType === 'Vatable');
+                $('#billingIsVatInclusive').prop('checked', customer.isVatInclusive !== false);
+                $('#billingPrintWht').prop('checked', !!customer.withholdingTax);
+                $('#billingPrintDiscount').prop('checked', !!customer.printDiscount);
+            }
+            syncTaxToggleState();
+            updateTaxOverrideHint();
             populateRepresentatives(isInitialEdit);
             if (!isInitialEdit) {
                 $('#IsUndocumented').prop('checked', customer.isUndoc === 'Undocumented');
@@ -444,6 +559,11 @@ $(function () {
         renderServices();
     });
     $('#SbmaEnabled').on('change', updateSummary);
+    $('#billingIsVatable, #billingIsVatInclusive, #billingPrintWht, #billingPrintDiscount').on('change', function () {
+        syncTaxToggleState();
+        updateTaxOverrideHint();
+        updateSummary();
+    });
     $recipient.on('change', updateRecipient);
     $principal.on('change', updateRecipient);
     $('#SeparateBaf, #IsUndocumented').on('change', updateSummary);
@@ -492,6 +612,15 @@ $(function () {
         updateTermsOverrideHint();
     });
     $('#AgencyIncentiveSelect, #AgentCommissionSelect').on('change', updateSummary);
+    const optionsDisclosure = document.getElementById('billingOptionsDisclosure');
+    if (optionsDisclosure && window.matchMedia) {
+        const compactOptionsMq = window.matchMedia('(max-width: 1199px)');
+        const syncOptionsDisclosure = () => {
+            optionsDisclosure.open = !compactOptionsMq.matches;
+        };
+        syncOptionsDisclosure();
+        compactOptionsMq.addEventListener('change', syncOptionsDisclosure);
+    }
     updateSummary();
     if ($customer.val()) $customer.trigger('change');
 });

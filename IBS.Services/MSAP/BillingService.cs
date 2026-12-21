@@ -107,6 +107,10 @@ namespace IBS.Services.MSAP
                         TrackDiff("AgencyIncentiveAmount", "Agency Incentive Amount", existingDraft.AgencyIncentiveAmount.ToString("N2"), model.AgencyIncentiveAmount.ToString("N2"));
                         TrackDiff("AgentCommissionName", "Agent Commission Representative", existingDraft.AgentCommissionName, model.AgentCommissionName);
                         TrackDiff("AgentCommissionAmount", "Agent Commission Amount", existingDraft.AgentCommissionAmount.ToString("N2"), model.AgentCommissionAmount.ToString("N2"));
+                        TrackDiff("IsVatable", "VAT", existingDraft.IsVatable ? "VAT" : "Non-VAT", model.IsVatable ? "VAT" : "Non-VAT");
+                        TrackDiff("IsVatInclusive", "VAT Basis", existingDraft.IsVatInclusive ? "VAT inclusive" : "VAT exclusive", model.IsVatInclusive ? "VAT inclusive" : "VAT exclusive");
+                        TrackDiff("PrintWht", "Print Withholding", existingDraft.PrintWht ? "Yes" : "No", model.PrintWht ? "Yes" : "No");
+                        TrackDiff("PrintDiscount", "Print Discount", existingDraft.PrintDiscount ? "Yes" : "No", model.PrintDiscount ? "Yes" : "No");
 
                         existingDraft.MsapBillingNumber = model.MsapBillingNumber;
                         existingDraft.Date = model.Date;
@@ -724,27 +728,53 @@ namespace IBS.Services.MSAP
             return changed;
         }
 
+        private static decimal ApplyVatBasis(decimal amount, bool isVatable, bool isVatInclusive)
+        {
+            return isVatable && !isVatInclusive
+                ? Math.Round(amount * VatMultiplier, 2)
+                : amount;
+        }
+
         private static void ApplyBillingTotals(Billing primaryBill, Billing? bafBill, IReadOnlyList<DispatchTicket> tickets)
         {
-            primaryBill.DispatchAmount = tickets.Sum(t => t.DispatchNetRevenue);
-            var totalBaf = tickets.Sum(t => t.BAFNetRevenue);
-            var tariffDiscountAmt = tickets.Sum(t => t.DispatchBillingAmount - t.DispatchNetRevenue);
-            var bafDiscountAmt = tickets.Sum(t => t.BAFBillingAmount - t.BAFNetRevenue);
+            var rawDispatch = tickets.Sum(t => t.DispatchNetRevenue);
+            var rawBaf = tickets.Sum(t => t.BAFNetRevenue);
+            var rawTariffDiscount = tickets.Sum(t => t.DispatchBillingAmount - t.DispatchNetRevenue);
+            var rawBafDiscount = tickets.Sum(t => t.BAFBillingAmount - t.BAFNetRevenue);
 
             if (bafBill != null)
             {
+                primaryBill.DispatchAmount = ApplyVatBasis(rawDispatch, primaryBill.IsVatable, primaryBill.IsVatInclusive);
                 primaryBill.BAFAmount = 0m;
-                primaryBill.Discount = tariffDiscountAmt;
+                primaryBill.Discount = ApplyVatBasis(rawTariffDiscount, primaryBill.IsVatable, primaryBill.IsVatInclusive);
                 primaryBill.Amount = primaryBill.Balance = primaryBill.DispatchAmount;
-                bafBill.BAFAmount = totalBaf;
-                bafBill.Discount = bafDiscountAmt;
-                bafBill.Amount = bafBill.Balance = totalBaf;
+
+                bafBill.DispatchAmount = 0m;
+                bafBill.BAFAmount = ApplyVatBasis(rawBaf, bafBill.IsVatable, bafBill.IsVatInclusive);
+                bafBill.Discount = ApplyVatBasis(rawBafDiscount, bafBill.IsVatable, bafBill.IsVatInclusive);
+                bafBill.Amount = bafBill.Balance = bafBill.BAFAmount;
             }
             else
             {
-                primaryBill.BAFAmount = totalBaf;
-                primaryBill.Discount = tariffDiscountAmt + bafDiscountAmt;
-                primaryBill.Amount = primaryBill.Balance = primaryBill.DispatchAmount + totalBaf;
+                var totalAmount = ApplyVatBasis(rawDispatch + rawBaf, primaryBill.IsVatable, primaryBill.IsVatInclusive);
+                if (rawBaf == 0m)
+                {
+                    primaryBill.DispatchAmount = totalAmount;
+                    primaryBill.BAFAmount = 0m;
+                }
+                else if (rawDispatch == 0m)
+                {
+                    primaryBill.DispatchAmount = 0m;
+                    primaryBill.BAFAmount = totalAmount;
+                }
+                else
+                {
+                    primaryBill.DispatchAmount = ApplyVatBasis(rawDispatch, primaryBill.IsVatable, primaryBill.IsVatInclusive);
+                    primaryBill.BAFAmount = totalAmount - primaryBill.DispatchAmount;
+                }
+
+                primaryBill.Discount = ApplyVatBasis(rawTariffDiscount + rawBafDiscount, primaryBill.IsVatable, primaryBill.IsVatInclusive);
+                primaryBill.Amount = primaryBill.Balance = totalAmount;
             }
         }
 
@@ -823,7 +853,7 @@ namespace IBS.Services.MSAP
                     model.AgencyIncentiveBase = basis;
                     model.AgencyIncentiveRate = rate;
                     model.AgencyIncentiveAmount = CommissionCalculator.ComputeAmount(
-                        mode, basis, rate, basicGross, bafGross, netOfDiscount, model.IsVatable);
+                        mode, basis, rate, basicGross, bafGross, netOfDiscount, model.IsVatable, model.IsVatInclusive);
                 }
                 else if (rejectInvalidRepresentative)
                 {
@@ -876,7 +906,7 @@ namespace IBS.Services.MSAP
                     model.AgentCommissionBase = basis;
                     model.AgentCommissionRate = rate;
                     model.AgentCommissionAmount = CommissionCalculator.ComputeAmount(
-                        mode, basis, rate, basicGross, bafGross, netOfDiscount, model.IsVatable);
+                        mode, basis, rate, basicGross, bafGross, netOfDiscount, model.IsVatable, model.IsVatInclusive);
                 }
                 else if (rejectInvalidRepresentative)
                 {
@@ -930,9 +960,17 @@ namespace IBS.Services.MSAP
 
         public static void ApplyCustomerTaxSettings(Billing model)
         {
-            model.IsVatable = model.Customer.VatType == "Vatable";
-            // shortcut: VAT-inclusive stays fixed until customer settings provide this preference.
-            model.IsVatInclusive = true;
+            if (model.HasTaxSettingsInput)
+            {
+                if (!model.IsVatable)
+                {
+                    model.IsVatInclusive = model.Customer.IsVatInclusive;
+                }
+                return;
+            }
+
+            model.IsVatable = model.Customer.VatType == MsapConstants.VatType_Vatable;
+            model.IsVatInclusive = model.Customer.IsVatInclusive;
             model.PrintWht = model.Customer.WithHoldingTax;
             model.PrintDiscount = model.Customer.PrintDiscount;
         }
@@ -2741,6 +2779,7 @@ namespace IBS.Services.MSAP
                 businessStyle = customer.BusinessStyle ?? "-",
                 withholdingTax = customer.WithHoldingTax,
                 withholdingVat = customer.WithHoldingVat,
+                isVatInclusive = customer.IsVatInclusive,
                 printDiscount = customer.PrintDiscount,
                 hasPrincipal
             });
