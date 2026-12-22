@@ -433,7 +433,32 @@ function runCommandSync(command, args, cwd) {
     }
 }
 
-function runStage1StaticChecks(repoRoot, scope, opts) {
+function runIbsTkJson(repoRoot, args) {
+    try {
+        const stdout = execFileSync("ibs-tk", args, {
+            cwd: repoRoot,
+            encoding: "utf8",
+            maxBuffer: 1024 * 1024 * 10,
+            stdio: ["ignore", "pipe", "pipe"]
+        });
+        return { available: true, ok: true, data: JSON.parse(stdout), raw: stdout };
+    } catch (err) {
+        if (err.code === "ENOENT") {
+            return { available: false, ok: false, data: null, raw: "" };
+        }
+        const out = err.stdout ? String(err.stdout).trim() : "";
+        if (out.startsWith("{") || out.startsWith("[")) {
+            try {
+                return { available: true, ok: false, data: JSON.parse(out), raw: out };
+            } catch {
+                return { available: true, ok: false, data: null, raw: out };
+            }
+        }
+        return { available: true, ok: false, data: null, raw: out || (err.stderr ? String(err.stderr) : err.message) };
+    }
+}
+
+function runStage1StaticChecks(repoRoot, scope, opts, ibsImpact) {
     const errors = [];
     const warnings = [];
     const notes = [];
@@ -561,46 +586,72 @@ function runStage1StaticChecks(repoRoot, scope, opts) {
         }
     }
 
-    // 5. MSAP_AGENTS.md house-component compliance checks
-    for (const relPath of scope.msapFiles) {
-        const lower = relPath.toLowerCase();
-        if (!lower.endsWith(".cshtml") && !lower.endsWith(".js")) {
-            continue;
-        }
-        const baseName = path.basename(lower);
-        if (["modern-alert.js", "modern-table.js", "modern-select.js", "modern-navbar.js", "tutorial.js"].includes(baseName)) {
-            continue;
-        }
-        const absPath = path.join(repoRoot, relPath);
-        if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
-            continue;
-        }
-        const content = fs.readFileSync(absPath, "utf8");
-        const scriptsToInspect = lower.endsWith(".cshtml")
-            ? extractInlineScripts(content).map((b) => b.body).join("\n")
-            : content;
-        const cleanJs = stripJsComments(scriptsToInspect);
+    // 5. MSAP_AGENTS.md house-component + dangling-route + auth checks
+    // Prefer ibs-tk check (AST-backed via tree-sitter); fall back to regex checks if unavailable.
+    const ibsCheck = scope.files.length > 0
+        ? runIbsTkJson(repoRoot, ["check", "--json", ...scope.files])
+        : { available: false, data: null };
 
-        if (/(?<![.\w$])(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(cleanJs)) {
-            errors.push(`MSAP_AGENTS.md violation in ${relPath}: native alert/confirm/prompt detected; use ModernAlert.`);
+    if (ibsCheck.available && ibsCheck.data && Array.isArray(ibsCheck.data.errors)) {
+        for (const err of ibsCheck.data.errors) {
+            errors.push(`[ibs-tk:${err.rule}] ${err.file}:${err.line} — ${err.message}`);
         }
-        if (/\bSwal\.fire\s*\(/.test(cleanJs)) {
-            errors.push(`MSAP_AGENTS.md violation in ${relPath}: direct Swal.fire(...) detected; use ModernAlert.`);
+        for (const warn of ibsCheck.data.warnings || []) {
+            warnings.push(`[ibs-tk:${warn.rule}] ${warn.file}:${warn.line} — ${warn.message}`);
         }
-        if (/\btoastr\.(?:success|error|warning|info)\s*\(/.test(cleanJs)) {
-            errors.push(`MSAP_AGENTS.md violation in ${relPath}: raw toastr call detected; use ModernAlert.`);
-        }
-        if (/\.DataTable\s*\(\s*\{/.test(cleanJs)) {
-            errors.push(`MSAP_AGENTS.md violation in ${relPath}: raw .DataTable({...}) detected; use ModernTable.config(...).`);
-        }
-        if (/\$\([^)]+\)\.select2\s*\(/.test(cleanJs)) {
-            errors.push(`MSAP_AGENTS.md violation in ${relPath}: direct .select2(...) detected; use .js-modern-select / ModernSelect.`);
-        }
-
-        if (lower.endsWith(".cshtml") && !baseName.startsWith("_") && !lower.includes("/shared/")) {
-            if ((/@model\b/.test(content) || /ViewData\["Title"\]/.test(content)) && !/modern-layout/.test(content)) {
-                warnings.push(`MSAP_AGENTS.md check in ${relPath}: top-level view does not reference .modern-layout.`);
+        notes.push(`ibs-tk check ran (${ibsCheck.data.checked_files} file(s), ${ibsCheck.data.errors.length} error(s), ${(ibsCheck.data.warnings || []).length} warning(s)).`);
+    } else {
+        for (const relPath of scope.msapFiles) {
+            const lower = relPath.toLowerCase();
+            if (!lower.endsWith(".cshtml") && !lower.endsWith(".js")) {
+                continue;
             }
+            const baseName = path.basename(lower);
+            if (["modern-alert.js", "modern-table.js", "modern-select.js", "modern-navbar.js", "tutorial.js"].includes(baseName)) {
+                continue;
+            }
+            const absPath = path.join(repoRoot, relPath);
+            if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+                continue;
+            }
+            const content = fs.readFileSync(absPath, "utf8");
+            const scriptsToInspect = lower.endsWith(".cshtml")
+                ? extractInlineScripts(content).map((b) => b.body).join("\n")
+                : content;
+            const cleanJs = stripJsComments(scriptsToInspect);
+
+            if (/(?<![.\w$])(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(cleanJs)) {
+                errors.push(`MSAP_AGENTS.md violation in ${relPath}: native alert/confirm/prompt detected; use ModernAlert.`);
+            }
+            if (/\bSwal\.fire\s*\(/.test(cleanJs)) {
+                errors.push(`MSAP_AGENTS.md violation in ${relPath}: direct Swal.fire(...) detected; use ModernAlert.`);
+            }
+            if (/\btoastr\.(?:success|error|warning|info)\s*\(/.test(cleanJs)) {
+                errors.push(`MSAP_AGENTS.md violation in ${relPath}: raw toastr call detected; use ModernAlert.`);
+            }
+            if (/\.DataTable\s*\(\s*\{/.test(cleanJs)) {
+                errors.push(`MSAP_AGENTS.md violation in ${relPath}: raw .DataTable({...}) detected; use ModernTable.config(...).`);
+            }
+            if (/\$\([^)]+\)\.select2\s*\(/.test(cleanJs)) {
+                errors.push(`MSAP_AGENTS.md violation in ${relPath}: direct .select2(...) detected; use .js-modern-select / ModernSelect.`);
+            }
+
+            if (lower.endsWith(".cshtml") && !baseName.startsWith("_") && !lower.includes("/shared/")) {
+                if ((/@model\b/.test(content) || /ViewData\["Title"\]/.test(content)) && !/modern-layout/.test(content)) {
+                    warnings.push(`MSAP_AGENTS.md check in ${relPath}: top-level view does not reference .modern-layout.`);
+                }
+            }
+        }
+    }
+
+    if (ibsImpact && ibsImpact.available && ibsImpact.data) {
+        const mappedChecks = ibsImpact.data.checks || [];
+        if (mappedChecks.length > 0) {
+            notes.push(`Mapped domain checks (ibs-tk): ${mappedChecks.slice(0, 4).join(" | ")}`);
+        }
+        const mappedPlaybooks = ibsImpact.data.playbooks || [];
+        if (mappedPlaybooks.length > 0) {
+            notes.push(`Mapped playbooks (ibs-tk): ${mappedPlaybooks.slice(0, 6).join(", ")}`);
         }
     }
 
@@ -613,9 +664,18 @@ function runStage1StaticChecks(repoRoot, scope, opts) {
     };
 }
 
-function inferRoutesFromChanges(scope) {
+function inferRoutesFromChanges(scope, ibsImpact) {
     const inferred = [];
     const seen = new Set();
+
+    if (ibsImpact && ibsImpact.available && ibsImpact.data && Array.isArray(ibsImpact.data.affected_routes)) {
+        for (const rt of ibsImpact.data.affected_routes) {
+            if (rt && !seen.has(rt) && inferred.length < 6) {
+                seen.add(rt);
+                inferred.push(rt);
+            }
+        }
+    }
 
     for (const relPath of scope.razorFiles) {
         const normalized = relPath.replace(/\\/g, "/");
@@ -1057,7 +1117,7 @@ function parseVerdict(text) {
     return "PASS";
 }
 
-async function runStage3OpenCodeJudges(repoRoot, runDir, opts, scope, stage1, stage2, diffText) {
+async function runStage3OpenCodeJudges(repoRoot, runDir, opts, scope, stage1, stage2, diffText, ibsImpact) {
     const result = {
         passed: true,
         codeJudge: null,
@@ -1067,6 +1127,30 @@ async function runStage3OpenCodeJudges(repoRoot, runDir, opts, scope, stage1, st
     // 1. Code/Diff Judge (only if there are changed files / diff)
     if (scope.files.length > 0 && diffText.trim().length > 0) {
         const contextPath = path.join(runDir, "context.md");
+        const impactLines = [];
+        if (ibsImpact && ibsImpact.available && ibsImpact.data) {
+            const imp = ibsImpact.data;
+            impactLines.push("", "## Architectural Impact (ibs-tk)");
+            if (imp.endpoints && imp.endpoints.length > 0) {
+                impactLines.push("Endpoints:");
+                for (const ep of imp.endpoints.slice(0, 12)) {
+                    const flags = (ep.flags || []).length > 0 ? ` [${ep.flags.join("] [")}]` : "";
+                    impactLines.push(`- [${ep.verb}] ${ep.route} — Auth: ${ep.auth}${flags}`);
+                }
+            }
+            if (imp.tables_touched && imp.tables_touched.length > 0) {
+                impactLines.push(`Tables touched: ${imp.tables_touched.slice(0, 12).join(", ")}`);
+            }
+            if (imp.ui_callers && imp.ui_callers.length > 0) {
+                impactLines.push("UI callers:");
+                for (const u of imp.ui_callers.slice(0, 8)) {
+                    impactLines.push(`- ${u}`);
+                }
+            }
+            if (imp.checks && imp.checks.length > 0) {
+                impactLines.push(`Mapped checks: ${imp.checks.slice(0, 4).join(" | ")}`);
+            }
+        }
         const contextBody = [
             "# Verification Context",
             `Scope mode: ${scope.scopeMode}`,
@@ -1078,6 +1162,7 @@ async function runStage3OpenCodeJudges(repoRoot, runDir, opts, scope, stage1, st
             `Notes: ${stage1.notes.join(" | ")}`,
             `Errors: ${stage1.errors.join(" | ") || "None"}`,
             `Warnings: ${stage1.warnings.join(" | ") || "None"}`,
+            ...impactLines,
             "",
             "## Diff",
             "```diff",
@@ -1542,13 +1627,18 @@ async function main() {
     const scope = getChangeScope(repoRoot);
     console.log(`[proof-verify] Scope: ${scope.scopeMode} (${scope.files.length} changed file(s))`);
 
+    // Architectural impact via ibs-tk (gracefully skipped when ibs-tk is not installed)
+    const ibsImpact = scope.files.length > 0
+        ? runIbsTkJson(repoRoot, ["impact", "--json", ...scope.files])
+        : { available: false, ok: false, data: null };
+
     // Stage 1
-    const stage1 = runStage1StaticChecks(repoRoot, scope, opts);
+    const stage1 = runStage1StaticChecks(repoRoot, scope, opts, ibsImpact);
     console.log(`[Stage 1] ${stage1.passed ? "PASS" : "FAIL"} (${stage1.errors.length} error(s), ${stage1.warnings.length} warning(s))`);
 
     // Stage 2
     let stage2 = null;
-    const routes = opts.urls.length > 0 ? opts.urls : inferRoutesFromChanges(scope);
+    const routes = opts.urls.length > 0 ? opts.urls : inferRoutesFromChanges(scope, ibsImpact);
     if (!opts.skipRuntime && (routes.length > 0 || opts.interactiveLogin)) {
         stage2 = await runStage2RuntimeProof(repoRoot, runDir, opts, routes, stage1.didBuild);
         console.log(`[Stage 2] ${stage2.passed ? "PASS" : "FAIL"} (${stage2.screenshots.length} screenshot(s))`);
@@ -1560,7 +1650,7 @@ async function main() {
     let stage3 = null;
     if (!opts.skipAi) {
         const diffText = getFilteredDiff(repoRoot, scope);
-        stage3 = await runStage3OpenCodeJudges(repoRoot, runDir, opts, scope, stage1, stage2, diffText);
+        stage3 = await runStage3OpenCodeJudges(repoRoot, runDir, opts, scope, stage1, stage2, diffText, ibsImpact);
         console.log(`[Stage 3] ${stage3.passed ? "PASS" : "FAIL"}`);
     } else {
         console.log("[Stage 3] Skipped (--skip-ai).");

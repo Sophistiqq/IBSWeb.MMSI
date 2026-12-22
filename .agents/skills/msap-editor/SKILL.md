@@ -12,7 +12,7 @@ This skill is designed to work either directly in the main session or inside a *
 ## 1. Gather Context & Invariants (Before Editing)
 
 1. **Ticket context:** If a Linear issue key is referenced (e.g., `IBS-126`), read it via `linear_linear` (`get_issue` + `list_comments`) to confirm acceptance criteria and edge cases.
-2. **Codebase tracing:** Use `graphify query "<question>"` or targeted reads to trace the controller → service → repository/DbContext → view call path before modifying code.
+2. **Codebase tracing & diagnostics:** Use `ibs-tk trace "<UI label or route>"`, `ibs-tk table <entity_or_table>`, `ibs-tk impact`, or `ibs-tk diag <profile> <id_or_number>` first to trace the controller → service → repository/DbContext → view call path and live record lineage (fall back to `graphify query "<question>"` if `ibs-tk` is unavailable).
 3. **Applicable rules:**
    - Follow root `AGENTS.md` and `.editorconfig` for all C# / shared / backend edits.
    - Read `MSAP_AGENTS.md` before editing any MSAP `.cshtml`, `.js`, or `.css` file.

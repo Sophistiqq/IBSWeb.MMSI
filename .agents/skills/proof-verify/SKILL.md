@@ -19,7 +19,8 @@ Use this skill after making backend, `.cshtml`, `.js`, `.css`, or MSAP UI change
    - Runs `dotnet build "Integrated Business System.sln" -v minimal` **only** when `.cs`/`.csproj`/`.sln` or Razor C# directives (`@model`, `@inject`, `@using`, `@{`) changed (override with `--force-build` or `--skip-build`).
    - Extracts inline `<script>` blocks from `.cshtml` views (sanitizing Razor `@(...)` expressions) and checks `.js` + inline JS syntax via Node's `vm.Script`.
    - Checks `document.getElementById('...')` literals in changed `.cshtml` views against locally declared IDs.
-   - Enforces `MSAP_AGENTS.md` rules on changed MSAP views/scripts (blocks native `alert`/`confirm`/`prompt`, direct `Swal.fire`, raw `toastr`, raw `.DataTable({...})`, and raw `.select2(...)`).
+   - Enforces `MSAP_AGENTS.md` rules, dangling UI route checks, and unprotected MSAP action warnings via **`ibs-tk check --json`** (AST-backed `tree-sitter-javascript` + C#/Razor, immune to comments/strings; falls back automatically to regex checks if `ibs-tk` is not installed).
+   - Uses **`ibs-tk impact --json`** to infer affected Stage 2 GET routes even for backend-only edits (services, repositories, controllers) and to surface mapped `Checks/MSAP` commands/playbooks.
 
 2. **Stage 2 — Auto-Started App (Port `5073`) & Dual-Viewport Browser Proof (0 tokens)**
    - Checks `http://localhost:5073/health`. If not running, automatically starts `IBSWeb` on port `5073` (`ASPNETCORE_ENVIRONMENT=Development`) and stops it cleanly on exit.
@@ -28,7 +29,7 @@ Use this skill after making backend, `.cshtml`, `.js`, `.css`, or MSAP UI change
    - Traps ASP.NET 500/error pages, uncaught JS exceptions (`pageerror`), `console.error`, failed local network/AJAX calls, broken `<img>` elements, and DOM horizontal overflow (`scrollWidth > innerWidth`).
 
 3. **Stage 3 — Delegated Free-Model Proof Judge (`opencode`)**
-   - **Code/Diff Judge:** Runs `opencode run -m opencode/deepseek-v4.1-flash-free` (falling back to `opencode/nemotron-3.5-lightning-free`, `opencode/mimo-v2.6-flash-free`, `opencode/flint-40b-free`) on the filtered diff + Stage 1/2 context.
+   - **Code/Diff Judge:** Runs `opencode run -m opencode/deepseek-v4.1-flash-free` (falling back to `opencode/nemotron-3.5-lightning-free`, `opencode/mimo-v2.6-flash-free`, `opencode/flint-40b-free`) on the filtered diff + Stage 1/2 context + compact `## Architectural Impact (ibs-tk)` section (endpoints, auth gates, `[Tx]`/`[Audit]`/`[PeriodLock]` flags, touched tables, and UI callers when `ibs-tk` is installed).
    - **Visual Layout Judge:** Runs `opencode run -m opencode/nemotron-3.5-super-vl-free` on the captured Desktop and Mobile PNG screenshots to verify visual alignment, mobile responsiveness, and styling.
 
 4. **Stage 4 — Logging Detected Issues & Proofs to Linear (`linear_linear` MCP)**
@@ -99,6 +100,7 @@ When a change requires multi-step UI interactions (opening modals, clicking dyna
 - **Self-Updating & Auto-Patching Playbooks (`--playbook` / `--save-playbook`):** Playbooks under `.agents/skills/proof-verify/playbooks/*.json` store `knownFields` + dynamic URL captures (`capture_url` → `{scheduleId}`, `{cosId}`, `{billingId}`, `{collectionId}`) + template variables (`{today}`, `{tomorrow}`, `{rand}`, `--var`). Recovered step patches and drifted fields auto-update on PASS (disable with `--no-update-playbook`) and are always logged in `report.recoveries[]`.
 - **Zero-Prerequisite Headless / Headed / Trace Modes (`playwright-core`):** Runs headlessly on your installed Chrome/Edge by default with a persistent profile (`artifacts/proof-verify/.browser-profile`)—no Chrome extension, no bridge daemon, and no *"Allow remote debugging?"* prompt. Pass `--headed` (optionally `--devtools` / `--keep-open`) to watch live with HUD highlights, or `--trace` to record a Playwright `trace.zip` from a headless run.
 - **Account Registry & Multi-Role SoD (`--account` / `{ "action": "login", "account": "FINANCE" }`):** Reads gitignored `artifacts/proof-verify/test-accounts.local.json` cleanly without echoing credentials.
+- **Post-Playbook DB Integrity Proof (`ibs-tk diag`):** When a playbook passes and captures `{billingId}`, `{cosId}`, `{scheduleId}`, `{collectionId}`, or `{ticketId}`, `guided-hands.mjs` runs read-only `ibs-tk diag <profile> <id> --json` (skip with `--skip-db-diag`; silently skipped if `ibs-tk` or DB is unavailable) and fails the run if any accounting/SalesBook/balance anomaly is flagged.
 - **Standalone Checks:** `--inspect` dumps a live page snapshot as JSON (`0` LLM calls); `--benchmark` tests local Ollama latency and JSON schema accuracy without starting the app.
 
 ## Model Escalation Ladder

@@ -272,16 +272,31 @@ Always pair `.modern-badge-sm` with the appropriate status class:
 
 ---
 
-## 6. Assistance & Research Tools (Linear & Graphify)
+## 6. Assistance & Research Tools (`ibs-tk`, Linear & Graphify)
 
 To ensure accurate understanding of business logic, architectural connections, and requirements, agents should utilize the following available tools:
+
+### `ibs-tk` (Primary Flow Tracer, Impact & Read-Only SQL Diagnostics)
+* **Purpose:** Standalone Rust CLI (installed globally, zero repo changes) that parses C# 12 + Razor + JS live via `tree-sitter` and inspects PostgreSQL via `pg_catalog`. Prefer this over reading multiple large files or running ad-hoc SQL.
+* **Commands:**
+  ```powershell
+  ibs-tk trace "Discard draft"              # UI trigger -> Controller -> Service -> Repo -> Table
+  ibs-tk table mmsi_billings                # Area-scoped reverse impact lookup
+  ibs-tk routes --area MSAP                 # Public MVC routes + [RequireAccess] gates
+  ibs-tk impact                             # Affected GET routes, auth gates & checks for git status
+  ibs-tk check                              # AST MSAP guard, dangling UI routes, auth warnings
+  ibs-tk diag billing 2512                  # Read-only single-CTE X-Ray + 2-hop lineage + math checks
+  ibs-tk diag query - --limit 50            # Bounded read-only SELECT from stdin
+  ```
+* **Safety:** Every SQL call enforces `SET TRANSACTION READ ONLY`, `statement_timeout = '5000'`, localhost-only guard, and automatic secret redaction.
 
 ### Linear Integration (MCP)
 * **Purpose:** Issue context, acceptance criteria, requirement tracking, and team notes.
 * **Available MCP Tools:** `linear_linear` server tools (`get_issue`, `list_issues`, `list_comments`, `save_comment`, `list_projects`, etc.).
 * **Usage:** When a task refers to a ticket or issue key (e.g., `MMSI-123`), use `get_issue` or `list_issues` to inspect acceptance criteria, discussions, and requirements before implementing changes.
 
-### Graphify Knowledge Graph (Local Only)
+### Graphify Knowledge Graph (Local Fallback)
+* **Purpose:** Broad architectural summaries and fallback caller/callee queries when `ibs-tk` is unavailable.
 * **Purpose:** Architectural context, dependency tracing, symbol references, and caller/callee subgraphs.
 * **Location:** `graphify-out/`
 * **Local Boundary:** Graphify operates strictly locally on your workspace machine. Never attempt to send or leak graph artifacts externally.

@@ -174,6 +174,8 @@ function parseArgs(argv) {
             opts.savePlaybook = next();
         } else if (arg === "--no-update-playbook") {
             opts.noUpdatePlaybook = true;
+        } else if (arg === "--skip-db-diag") {
+            opts.skipDbDiag = true;
         } else if (arg === "--resume") {
             opts.resume = true;
         } else if (arg === "--from-step") {
@@ -3330,6 +3332,45 @@ async function main() {
             await session?.close();
         }
         if (startedProc) killProcessTree(startedProc);
+    }
+
+    // Optional post-playbook DB integrity proof via ibs-tk diag (read-only single-CTE)
+    if (report.errors.length === 0 && !opts.skipDbDiag) {
+        const targets = [
+            ["billingId", "billing"],
+            ["cosId", "cos"],
+            ["scheduleId", "schedule"],
+            ["collectionId", "collection"],
+            ["ticketId", "ticket"]
+        ];
+        const dbDiag = [];
+        for (const [varName, profile] of targets) {
+            const val = vars?.[varName];
+            if (!val) continue;
+            try {
+                const raw = execFileSync("ibs-tk", ["diag", profile, String(val), "--json"], {
+                    cwd: repoRoot,
+                    encoding: "utf8",
+                    stdio: ["ignore", "pipe", "pipe"],
+                    timeout: 8000
+                });
+                const bundle = JSON.parse(raw);
+                const anomalies = Array.isArray(bundle.anomalies) ? bundle.anomalies : [];
+                dbDiag.push({ profile, id: String(val), target_table: bundle.target_table, anomalies });
+                if (anomalies.length > 0) {
+                    const msg = `DB integrity anomaly after playbook (${profile} #${val}): ${anomalies.join("; ")}`;
+                    console.error(`[guided-hands] ${msg}`);
+                    report.errors.push(msg);
+                } else {
+                    console.log(`[guided-hands] [ibs-tk diag] ${profile} #${val}: OK (0 anomalies)`);
+                }
+            } catch {
+                dbDiag.push({ profile, id: String(val), skipped: true });
+            }
+        }
+        if (dbDiag.length > 0) {
+            report.dbDiag = dbDiag;
+        }
     }
 
     report.passed = report.errors.length === 0;
